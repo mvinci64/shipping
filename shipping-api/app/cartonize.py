@@ -12,6 +12,29 @@ CARTA_RIEMPIMENTO_G = 500      # media di carta da riempimento per scatolone —
 POSTI_SCATOLONE = 6
 POSTI = {"WP50": 2, "WP40": 1}
 
+# Costo in posti DIVERSO dal formato, per SKU: un WP50 vale 2 posti qualunque
+# cosa contenga, ma non tutti i WP50 ingombrano uguale. MGUS500 (mandorle CON
+# GUSCIO da 500 g) ne è il caso: 24 pezzi fanno un WP50 da 12,3 kg che "occupa
+# tantissimo spazio e peso" (utente, 18/11/2026), e metterlo in uno scatolone
+# da 6 posti lasciandone 4 liberi significa caricare 20 kg su un cartone solo.
+# A 4 posti resta vera la regola data dall'utente — il MGUS500 sta da solo con
+# UN altro collo, WP50 (4+2) o WP40 (4+1) — e lo scatolone non si riempie oltre.
+# Primo ordine reale che lo mostra: OINOKOE ORD-20260613-1046, che a 2 posti
+# usciva in 3 scatoloni invece dei 4 reali.
+POSTI_PER_SKU = {
+    "MGUS500": {"WP50": 4, "WP40": 2},
+}
+
+
+def _posti(formato: str | None, sku: str | None) -> int:
+    """Posti occupati nello scatolone da una scatola interna. Gli sfusi
+    (formato None) non occupano posti; gli SKU in POSTI_PER_SKU hanno un
+    costo proprio, gli altri quello del formato."""
+    per_sku = POSTI_PER_SKU.get(sku or "")
+    if per_sku and formato in per_sku:
+        return per_sku[formato]
+    return POSTI.get(formato, 0)
+
 # Tara della scatola interna vuota (censimento 26/08).
 TARA_COLLO_G = {"WP50": 200, "WP40": 150}
 
@@ -27,6 +50,7 @@ SOVRAPPESO_CONFEZIONE_G = 6
 # ORD-20260908-9232.
 GRAMMATURA_G = {
     "CHMS50": 50, "GRM100": 100, "CANTS100": 100, "CMEN080": 80, "MCIOC080": 80, "MSAL080": 80,
+    "MTOST080": 80,
     "MPEL150": 150, "MSGU150": 150, "MPEL200": 200, "MSGU200": 200,
     "TCAP075": 75, "CANT200": 200, "BRUT150": 150,
     "VP08BUST": 160, "BOXOV": 150, "SCAT20V08": 160,
@@ -87,6 +111,11 @@ GRAMMATURA_G = {
     # vecchie. Primi ordini reali ORD-20260930-4454 (VP12) e
     # ORD-20260505-5931 (VP11+VP12).
     "VP11": 25, "VP12": 25,
+    # MCIOC20 (mandorla ricoperta di cioccolato, singola) — 20 g/pz dalla
+    # distinta base del miniMRP (8 g di mandorla pelata più cioccolato,
+    # zucchero a velo, fior di sale, cacao), comunicata il 17/11/2026.
+    # Stessa grammatura delle paste VP01-VP06, capacità collo diversa.
+    "MCIOC20": 20,
 }
 
 # SKU "sfusi": niente scatola interna WP40/WP50, i pezzi riempiono
@@ -136,6 +165,16 @@ PEZZI_PER_COLLO = {
     # non il forfait 24/12 condiviso col resto del gruppo — confermato
     # dall'utente 09/09/2026 (36 pezzi pieni un WP50, 24 pieni un WP40).
     "MSAL080":   {"WP50": 36, "WP40": 24},
+    # MTOST080 (Mandorla Pizzuta d'Avola Sgusciata Naturale Tostata 80 g) —
+    # censito il 12/11/2026 su indicazione dell'utente: "esattamente come
+    # quello che funziona per MSAL080", quindi la capacità fitta 36/24 e non
+    # il forfait 24/12 degli altri prodotti da 80 g. ATTENZIONE: la riga
+    # scritta in viscotta.prodotto_confezione da miniMRP lo stesso giorno
+    # dice 24/12, perché in quella tabella MSAL080 è rimasto al forfait
+    # (la correzione del 09/09/2026 è stata fatta solo qui). La tabella non
+    # è letta da questo modulo — vedi sql/anagrafica_configurazioni.sql,
+    # Fase 1 — ma le due fonti vanno riallineate.
+    "MTOST080":  {"WP50": 36, "WP40": 24},
     "MPEL150":   {"WP50": 24, "WP40": 12},
     "MSGU150":   {"WP50": 24, "WP40": 12},
     "MPEL200":   {"WP50": 24, "WP40": 12},
@@ -143,6 +182,11 @@ PEZZI_PER_COLLO = {
     "TCAP075":   {"WP50": 12, "WP40": 6},
     "CANT200":   {"WP50": 12, "WP40": 6},
     "BRUT150":   {"WP50": 12, "WP40": 6},
+    # VP08BUST: resta al censimento del 26/08 (12 per WP50, 6 per WP40).
+    # Il 12/11/2026 DITTA LEONARDI (ORD-20260930-4454) ha chiesto 8/WP50 e
+    # 4/WP40 perché in quelle buste c'erano i pupazzetti, più ingombranti:
+    # è un'ECCEZIONE DI QUELL'ORDINE, registrata come collo misto manuale
+    # (sql/colli_misti_manuali.sql), non una capacità nuova dello SKU.
     "VP08BUST":  {"WP50": 12, "WP40": 6},
     "BOXOV":     {"WP40": 6},
     "SCAT20V08": {"WP40": 6},
@@ -197,6 +241,14 @@ PEZZI_PER_COLLO = {
     "VP06": {"WP50": 100, "WP40": 50}, "VP08": {"WP50": 100, "WP40": 50},
     "VP09": {"WP50": 100, "WP40": 50}, "VP10": {"WP50": 100, "WP40": 50},
     "VP11": {"WP50": 100, "WP40": 50}, "VP12": {"WP50": 100, "WP40": 50},
+    # MCIOC20: 250 pezzi riempiono un solo WP50 — dato dall'utente
+    # 17/11/2026 sul primo ordine reale con questo SKU (NOBILI EGOISTI,
+    # ORD-20261112-9744, uscita 25/11: 250 pz = 1 WP50 esatto). Entra molto
+    # più fitto delle paste VP, che pure pesano 20 g/pz (100 per WP50).
+    # Il valore WP40 (125) è la metà per convenzione, non una pesata —
+    # come per MGUS500: serve solo se un giorno si ordina una quantità che
+    # non riempie un WP50.
+    "MCIOC20":   {"WP50": 250, "WP40": 125},
 }
 
 # sku: {formato: (pezzi, peso_g)} — peso ricalcolato dalla formula sopra,
@@ -243,11 +295,14 @@ def pack_cartons(boxes):
     in coda l'override dell'etichetta (vedi
     sql/colli_misti_etichetta_override.sql)."""
     cartons = []
-    for box in sorted(boxes, key=lambda b: -POSTI.get(b[0], 0)):
+    # Ordinati per posti DECRESCENTI usando il costo reale (_posti), non quello
+    # del formato: un MGUS500 da 4 posti va piazzato prima dei WP50 da 2,
+    # altrimenti il first-fit gli trova solo scatoloni già troppo pieni.
+    for box in sorted(boxes, key=lambda b: -_posti(b[0], b[1])):
         fmt, sku, pezzi, peso = box[:4]
         componenti = box[4] if len(box) > 4 else None
         etichetta = box[5] if len(box) > 5 else None
-        posti = POSTI.get(fmt, 0)
+        posti = _posti(fmt, sku)
         target = next(
             (c for c in cartons if c["posti_usati"] < POSTI_SCATOLONE and c["posti_usati"] + posti <= POSTI_SCATOLONE),
             None,
@@ -385,7 +440,7 @@ def cartonize_order(rows, colli_misti: list[dict] | None = None, kit_senza_disti
         # collo_misto_box). I posti possono così superare POSTI_SCATOLONE —
         # è il senso del forzamento: l'operatore ha verificato fisicamente
         # che ci sta, e il peso deve restare quello reale per DHL.
-        cartons[indice]["posti_usati"] += POSTI.get(formato, 0)
+        cartons[indice]["posti_usati"] += _posti(formato, None)
 
     return {
         "scatoloni": cartons,
