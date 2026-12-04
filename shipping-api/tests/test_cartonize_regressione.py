@@ -86,3 +86,50 @@ def test_mgus500_occupa_quattro_posti_e_resta_quasi_solo():
     # Un WP50 in più non ci sta: serve un secondo scatolone.
     res2 = cartonize_order([{"sku": "MGUS500", "qta": 24}, {"sku": "TCAP075", "qta": 24}])
     assert res2["n_scatoloni"] == 2
+
+
+def test_torta_mezzo_chilo_occupa_posti_oril_tre_scatoloni():
+    """ORIL S.R.L. (ORD-20260613-4552, 21/11/2026): con le torte da mezzo
+    chilo a zero posti l'ordine usciva in 2 scatoloni, di cui uno da 16,6 kg
+    — le 12 TCAP500IR (21×21 cm) finivano "gratis" dentro un cartone già
+    pieno di WP40. A 3 pezzi per posto (dato dell'utente) l'ordine fa i 3
+    scatoloni reali. La torta da 200 resta invece senza costo in posti:
+    scelta dell'utente, 21/11/2026."""
+    rows = [
+        {"sku": "CIOCCM40SC", "qta": 24}, {"sku": "CIOCCM80SC", "qta": 24},
+        {"sku": "TCAP500IR", "qta": 12}, {"sku": "CANTS100", "qta": 12},
+        {"sku": "VP08BUST", "qta": 24}, {"sku": "TCAP200SC", "qta": 12},
+        {"sku": "CHMS50", "qta": 12}, {"sku": "GRM100", "qta": 12},
+    ]
+    result = cartonize_order(rows)
+    assert result["n_scatoloni"] == 3
+    assert [c["posti_usati"] for c in result["scatoloni"]] == [6, 6, 2]
+    # 12 torte = 4 posti, insieme a un WP50 da 2 nel primo scatolone
+    primo = result["scatoloni"][0]
+    assert {e["sku"] for e in primo["contenuto"]} == {"TCAP500IR", "CIOCCM80SC"}
+
+
+def test_sei_torte_mezzo_chilo_valgono_due_posti():
+    """6 pezzi = 2 posti (ceil(6/3)): il costo è sul gruppo, non sul pezzo."""
+    from app.cartonize import _posti
+    assert _posti(None, "TCAP500IR", 6) == 2
+    assert _posti(None, "TCAP500IR", 12) == 4
+    # un pezzo solo costa comunque un posto intero
+    assert _posti(None, "TCAP500IR", 1) == 1
+    # le altre torte restano senza costo
+    assert _posti(None, "TCAP200SC", 24) == 0
+
+
+def test_scatola_paste_classiche_censita_come_quella_assortita():
+    """SPACCIO DEL PARMIGIANO (ORD-20261130-2151, 04/12/2026): SCATC20V08
+    ("Scatola 8 paste classiche da 20g") è la stessa scatola di SCAT20V08,
+    cambia solo il ripieno. Prima era fuori censimento: le 12 scatole
+    finivano in non_censiti e il loro peso (2,3 kg) non arrivava a DHL."""
+    rows = [{"sku": "SCATC20V08", "qta": 12}]
+    result = cartonize_order(rows)
+    assert result["non_censiti"] == []
+    assert result["n_scatoloni"] == 1
+    collo = result["scatoloni"][0]
+    assert [(e["formato"], e["pezzi"]) for e in collo["contenuto"]] == [("WP40", 6), ("WP40", 6)]
+    # stesso peso che farebbero 12 SCAT20V08: 6*(160+6)+150 = 1146 g per WP40
+    assert collo["peso_g"] == cartonize_order([{"sku": "SCAT20V08", "qta": 12}])["scatoloni"][0]["peso_g"]

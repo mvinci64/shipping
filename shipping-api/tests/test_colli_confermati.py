@@ -46,3 +46,52 @@ def test_parse_codice_collo_stringa_vuota_rifiutata():
     with pytest.raises(HTTPException) as exc:
         _parse_codice_collo("")
     assert exc.value.status_code == 422
+
+
+# ---------------------------------------------------------------------------
+# Quanti colli il reparto deve confermare: cartonizzazione, o i pacchi
+# dichiarati a mano quando ce ne sono (vedi _n_colli_da_confermare).
+# ---------------------------------------------------------------------------
+from app.routers import cartonizzazioni
+
+
+def _finta_spedizione(stato, colli_dichiarati, order_number="ORD-1"):
+    return {"id": "x", "order_number": order_number, "ordini_aggregati": [],
+            "stato": stato, "colli_dichiarati": colli_dichiarati}
+
+
+def test_colli_da_confermare_senza_spedizione_sono_quelli_cartonizzati(monkeypatch):
+    monkeypatch.setattr(cartonizzazioni.db, "fetch_ultima_spedizione_per_ordine", lambda o: None)
+    assert cartonizzazioni._n_colli_da_confermare("ORD-1", 4) == 4
+
+
+def test_colli_da_confermare_con_pacchi_dichiarati_contano_i_pacchi(monkeypatch):
+    """CAVAL (22/11/2026): 4 colli cartonizzati più un quinto pacco con la
+    merce rifatta di una consegna persa, che non è una riga d'ordine."""
+    dichiarati = [{"peso_kg": 4.9, "ordini": ["ORD-1"]}] * 4 + [{"peso_kg": 2.5, "ordini": ["ORD-1"]}]
+    monkeypatch.setattr(cartonizzazioni.db, "fetch_ultima_spedizione_per_ordine",
+                        lambda o: _finta_spedizione("bozza", dichiarati))
+    assert cartonizzazioni._n_colli_da_confermare("ORD-1", 4) == 5
+
+
+def test_colli_da_confermare_spedizione_gia_confermata_non_cambia_il_conto(monkeypatch):
+    """A spedizione confermata il gate ha già fatto il suo lavoro: si resta
+    sulla cartonizzazione, così una ristampa non chiede conferme nuove."""
+    dichiarati = [{"peso_kg": 10.0, "ordini": ["ORD-1"]}]
+    monkeypatch.setattr(cartonizzazioni.db, "fetch_ultima_spedizione_per_ordine",
+                        lambda o: _finta_spedizione("confermata", dichiarati))
+    assert cartonizzazioni._n_colli_da_confermare("ORD-1", 3) == 3
+
+
+def test_colli_da_confermare_consolidata_conta_solo_i_pacchi_del_proprio_ordine(monkeypatch):
+    """Spedizione consolidata: 3 pacchi, di cui 1 del capofila, 1 misto e 1
+    del secondo ordine. Il secondo ordine deve confermarne 2, non 3."""
+    dichiarati = [
+        {"peso_kg": 8.0, "ordini": ["ORD-1"]},
+        {"peso_kg": 9.0, "ordini": ["ORD-1", "ORD-2"]},
+        {"peso_kg": 4.0, "ordini": ["ORD-2"]},
+    ]
+    monkeypatch.setattr(cartonizzazioni.db, "fetch_ultima_spedizione_per_ordine",
+                        lambda o: _finta_spedizione("bozza", dichiarati, order_number="ORD-1"))
+    assert cartonizzazioni._n_colli_da_confermare("ORD-2", 1) == 2
+    assert cartonizzazioni._n_colli_da_confermare("ORD-1", 1) == 2

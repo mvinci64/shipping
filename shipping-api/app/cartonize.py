@@ -25,11 +25,27 @@ POSTI_PER_SKU = {
     "MGUS500": {"WP50": 4, "WP40": 2},
 }
 
+# Sfusi che però OCCUPANO posti: pezzi per posto. Uno sfuso di norma riempie
+# gli spazi residui senza costare niente (vedi SFUSO_SKUS), e per le torte da
+# 200 va bene così. Ma la Torta Caprese da mezzo chilo misura 21×21 cm: tre
+# per posto, cioè 18 per scatolone (dato dell'utente, 21/11/2026 su ORIL
+# ORD-20260613-4552, che a zero posti usciva in 2 scatoloni invece dei 3
+# reali — le 12 torte finivano "gratis" dentro un cartone già pieno di WP40).
+# Il costo è sul GRUPPO di pezzi, non sul singolo: ceil(pezzi / 3).
+PEZZI_PER_POSTO = {
+    "TCAP500IR": 3,
+}
 
-def _posti(formato: str | None, sku: str | None) -> int:
+
+def _posti(formato: str | None, sku: str | None, pezzi: int | None = None) -> int:
     """Posti occupati nello scatolone da una scatola interna. Gli sfusi
-    (formato None) non occupano posti; gli SKU in POSTI_PER_SKU hanno un
+    (formato None) non occupano posti, tranne quelli in PEZZI_PER_POSTO che
+    costano ceil(pezzi / pezzi_per_posto); gli SKU in POSTI_PER_SKU hanno un
     costo proprio, gli altri quello del formato."""
+    if formato is None:
+        per_posto = PEZZI_PER_POSTO.get(sku or "")
+        if per_posto and pezzi:
+            return math.ceil(pezzi / per_posto)
     per_sku = POSTI_PER_SKU.get(sku or "")
     if per_sku and formato in per_sku:
         return per_sku[formato]
@@ -54,6 +70,13 @@ GRAMMATURA_G = {
     "MPEL150": 150, "MSGU150": 150, "MPEL200": 200, "MSGU200": 200,
     "TCAP075": 75, "CANT200": 200, "BRUT150": 150,
     "VP08BUST": 160, "BOXOV": 150, "SCAT20V08": 160,
+    # SCATC20V08 ("Scatola 8 paste classiche da 20g"): stessa scatola da 8
+    # paste di SCAT20V08, cambia solo il contenuto (classiche invece che
+    # assortite) — quindi stesso peso e stessa capacità collo, confermato
+    # dall'utente 04/12/2026 su SPACCIO DEL PARMIGIANO (ORD-20261130-2151,
+    # 12 pezzi). Prima finiva in non_censiti e SPARIVA dal peso della
+    # spedizione: il collo ne risultava più leggero di 2,3 kg.
+    "SCATC20V08": 160,
     "MSAL1KG": 1000, "CHMS1KG": 1000, "CANTS1KG": 1000, "GRM1KG": 1000,
     # MPEL1KG (Pelata da 1Kg) e MSGU1000 (sgusciata/al Naturale da 1 kg):
     # altri due formati da 1kg, censiti 24/10/2026 — "i chili seguono le
@@ -190,6 +213,7 @@ PEZZI_PER_COLLO = {
     "VP08BUST":  {"WP50": 12, "WP40": 6},
     "BOXOV":     {"WP40": 6},
     "SCAT20V08": {"WP40": 6},
+    "SCATC20V08": {"WP40": 6},
     # Scatole regalo/natalizie assortite: 6 scatole per WP40, niente WP50
     # — confermato dall'utente 24/10/2026, stessa regola per tutte e
     # quattro indipendentemente da regalo/natalizia e da 5/10 paste.
@@ -298,11 +322,11 @@ def pack_cartons(boxes):
     # Ordinati per posti DECRESCENTI usando il costo reale (_posti), non quello
     # del formato: un MGUS500 da 4 posti va piazzato prima dei WP50 da 2,
     # altrimenti il first-fit gli trova solo scatoloni già troppo pieni.
-    for box in sorted(boxes, key=lambda b: -_posti(b[0], b[1])):
+    for box in sorted(boxes, key=lambda b: -_posti(b[0], b[1], b[2])):
         fmt, sku, pezzi, peso = box[:4]
         componenti = box[4] if len(box) > 4 else None
         etichetta = box[5] if len(box) > 5 else None
-        posti = _posti(fmt, sku)
+        posti = _posti(fmt, sku, pezzi)
         target = next(
             (c for c in cartons if c["posti_usati"] < POSTI_SCATOLONE and c["posti_usati"] + posti <= POSTI_SCATOLONE),
             None,

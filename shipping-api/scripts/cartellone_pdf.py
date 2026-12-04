@@ -16,8 +16,10 @@ Uso (dalla cartella shipping-api, con la venv attiva e DATABASE_URL in .env):
 
 Nel formato nota: ogni riga che contiene un numero d'ordine vale per quel
 solo ordine (il resto della riga — cliente, città, quantità — viene
-ignorato, così la tabella di miniMRP si incolla senza ripulirla); ogni riga
-SENZA numero d'ordine apre un gruppo nuovo e ne diventa il titolo. I gruppi
+ignorato, così la tabella di miniMRP si incolla senza ripulirla), TRANNE il
+testo fra parentesi, che diventa l'avvertenza stampata in grassetto sotto il
+nome del cliente: "UNIGROUP (RITIRO IN SEDE, non spedire) — ORD-...". Ogni
+riga SENZA numero d'ordine apre un gruppo nuovo e ne diventa il titolo. I gruppi
 che restano vuoti (le note di coda) vengono scartati.
 
 Sola lettura sul DB: nessuna scrittura, nessuna chiamata al corriere.
@@ -42,6 +44,19 @@ def ordini_di_riga(riga: str) -> list[str]:
     return TOKEN_ORDINE.findall(riga)
 
 
+# Avvertenza per riga: il testo fra parentesi sulla riga dell'ordine. Il
+# resto della riga (nome cliente, città, quantità) resta ignorato — il
+# cliente lo legge il DB — ma le parentesi NO: lì ci finiscono i divieti
+# ("RITIRO IN SEDE, non spedire") e i rischi noti, e un divieto perso è
+# un collo che finisce sul bancone delle spedizioni (miniMRP, 23/11/2026).
+NOTA_RIGA = re.compile(r"\(([^)]+)\)")
+
+
+def nota_di_riga(riga: str) -> str | None:
+    note = [n.strip() for n in NOTA_RIGA.findall(riga) if n.strip()]
+    return " · ".join(note) or None
+
+
 def parse_nota(testo: str) -> list[dict]:
     """Nota → [{"etichetta", "ordini"}], nell'ordine di lettura."""
     gruppi: list[dict] = []
@@ -54,9 +69,20 @@ def parse_nota(testo: str) -> list[dict]:
             if not gruppi:
                 gruppi.append({"etichetta": "Gruppo 1", "ordini": []})
             gruppi[-1]["ordini"].extend(trovati)
+            nota = nota_di_riga(riga)
+            if nota:
+                for numero in trovati:
+                    gruppi[-1].setdefault("note", {})[numero] = nota
         else:
             gruppi.append({"etichetta": riga.lstrip("#").strip().rstrip(":"), "ordini": []})
-    return [g for g in gruppi if g["ordini"]]
+    # I gruppi vuoti si scartano (sono le note di coda della nota di
+    # miniMRP), TRANNE quelli che dichiarano una giornata senza partenze:
+    # per convenzione (17/11/2026) un giorno vuoto arriva come "nessuna
+    # partenza il <data>" e deve FINIRE SUL FOGLIO, perché è l'informazione
+    # che fa disdire il ritiro DHL — un ritiro a vuoto è l'unico errore
+    # della catena che costa soldi. Scartandolo, il giorno spariva e con
+    # lui il motivo per cui nessuno deve chiamare il corriere.
+    return [g for g in gruppi if g["ordini"] or "NESSUNA PARTENZA" in g["etichetta"].upper()]
 
 
 def parse_opzioni(valori: list[str]) -> list[dict]:
@@ -69,7 +95,7 @@ def parse_opzioni(valori: list[str]) -> list[dict]:
         ordini = [n for n in re.split(r"[\s,;]+", elenco) if n]
         if not ordini:
             sys.exit(f"gruppo senza ordini: {valore!r}")
-        gruppi.append({"etichetta": etichetta.strip(), "ordini": ordini})
+        gruppi.append({"etichetta": etichetta.strip(), "ordini": ordini, "note": {}})
     return gruppi
 
 
@@ -82,6 +108,7 @@ def risolvi(gruppi: list[dict]) -> list[dict]:
     for gruppo in gruppi:
         ordini_db = db.fetch_elenco_per_ordini(gruppo["ordini"])
         trovati = {o["order_number"] for o in ordini_db}
+        note = gruppo.get("note") or {}
         risolti.append({
             "etichetta": gruppo["etichetta"],
             "righe": [
@@ -90,6 +117,7 @@ def risolvi(gruppi: list[dict]) -> list[dict]:
                     "cliente": o["cliente"],
                     "data_consegna": o["data_consegna"],
                     "in_prenotazione": o["in_prenotazione"],
+                    "nota": note.get(o["order_number"]),
                 }
                 for o in ordini_db
             ],

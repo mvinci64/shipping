@@ -139,10 +139,35 @@ class StatoColli(BaseModel):
     completo: bool
 
 
+def _n_colli_da_confermare(order_number: str, n_cartonizzati: int) -> int:
+    """Quanti colli FISICI il reparto deve confermare a fine linea.
+
+    Di norma sono quelli della cartonizzazione. Ma quando il reparto ha
+    dichiarato a mano i pacchi reali su una bozza aperta
+    (sql/spedizioni_colli_dichiarati.sql) sono QUELLI i colli che partono,
+    e il gate deve contare loro: altrimenti si resta bloccati in un modo
+    senza uscita — caso reale CAVAL IMPORT-DMLAB-20261108-01 (22/11/2026),
+    dove un collo perso nella consegna precedente è stato rifatto e spedito
+    come quinto pacco. Quella merce non è una riga d'ordine, quindi la
+    cartonizzazione resta a 4 e nessun deploy potrebbe mostrarne 5: il
+    quinto pacco esiste solo come pacco dichiarato.
+
+    Su una spedizione consolidata si contano solo i pacchi che contengono
+    merce di QUESTO ordine (ogni pacco dichiarato porta i propri ordini),
+    altrimenti ogni ordine erediterebbe i colli degli altri."""
+    spedizione = db.fetch_ultima_spedizione_per_ordine(order_number)
+    if spedizione is None or spedizione["stato"] not in ("bozza", "fallita"):
+        return n_cartonizzati
+    dichiarati = spedizione["colli_dichiarati"]
+    if not dichiarati:
+        return n_cartonizzati
+    return sum(1 for collo in dichiarati if order_number in collo["ordini"])
+
+
 def _stato_colli(order_number: str) -> StatoColli:
     ordine = _ordine_reale(order_number)
     result = _cartonize_ordine_reale(order_number, ordine["righe"])
-    n_totale = result["n_scatoloni"]
+    n_totale = _n_colli_da_confermare(order_number, result["n_scatoloni"])
     confermati = sorted(db.fetch_colli_confermati(order_number))
     mancanti = sorted(set(range(1, n_totale + 1)) - set(confermati))
     return StatoColli(

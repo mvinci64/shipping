@@ -41,7 +41,7 @@ def test_parse_nota_non_confonde_le_date_con_numeri_dordine():
 
 def test_parse_opzioni_etichetta_e_ordini():
     (gruppo,) = parse_opzioni(["lun 09-11=ORD-1234-5678, ORD-2222-3333"])
-    assert gruppo == {"etichetta": "lun 09-11", "ordini": ["ORD-1234-5678", "ORD-2222-3333"]}
+    assert gruppo == {"etichetta": "lun 09-11", "ordini": ["ORD-1234-5678", "ORD-2222-3333"], "note": {}}
 
 
 def test_raggruppa_per_cliente_tiene_lordine_di_comparsa():
@@ -80,3 +80,34 @@ def test_spezza_etichetta_tiene_solo_il_giorno_in_grande():
     )
     # Il trattino dentro la data non è un separatore: niente spazi intorno.
     assert spezza_etichetta("lun 16-11") == ("lun 16-11", "")
+
+
+def test_parse_nota_estrae_avvertenza_fra_parentesi():
+    """Il testo fra parentesi sulla riga dell'ordine diventa l'avvertenza
+    stampata sul foglio: senza, il divieto di UNIGROUP si perdeva per strada
+    e il collo finiva sul bancone delle spedizioni (miniMRP, 23/11/2026)."""
+    (gruppo,) = parse_nota(
+        "mer 25-11\n"
+        "  UNIGROUP S.P.A. (RITIRO IN SEDE, non spedire) — ORD-20261118-4380\n"
+        "  JOLLY ALIMENTARI — ORD-20261002-9840\n"
+    )
+    assert gruppo["ordini"] == ["ORD-20261118-4380", "ORD-20261002-9840"]
+    assert gruppo["note"] == {"ORD-20261118-4380": "RITIRO IN SEDE, non spedire"}
+
+
+def test_parse_nota_piu_parentesi_sulla_stessa_riga_si_concatenano():
+    (gruppo,) = parse_nota("gio 26-11\n  STELMOKA (a rischio: 120 brutti) (data minima cliente) — IMPORT-DMLAB-20261117-01\n")
+    assert gruppo["note"] == {"IMPORT-DMLAB-20261117-01": "a rischio: 120 brutti · data minima cliente"}
+
+
+def test_parse_nota_tiene_il_giorno_senza_partenze():
+    """Convenzione del 17/11/2026: un giorno senza partenze arriva come
+    "nessuna partenza il <data>" e deve restare sul cartellone — è quello
+    che fa disdire il ritiro DHL. Gli altri gruppi vuoti si scartano."""
+    gruppi = parse_nota(
+        "lun 23-11\n  DELITHIA — ORD-20260723-5864\n"
+        "mar 24-11 — NESSUNA PARTENZA (nessun ritiro DHL)\n"
+        "note di coda che non sono un gruppo\n"
+    )
+    assert [g["etichetta"] for g in gruppi] == ["lun 23-11", "mar 24-11 — NESSUNA PARTENZA (nessun ritiro DHL)"]
+    assert gruppi[1]["ordini"] == []

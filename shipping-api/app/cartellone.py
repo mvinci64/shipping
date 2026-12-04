@@ -92,14 +92,34 @@ def _riga_invio(c, larghezza, y: float, numero: int, invio: dict) -> float:
     larghezza_cliente = x_rif - x_cliente - 4 * mm
     c.setFont("Helvetica-Bold", 13)
     c.drawString(MARGINE + 16 * mm, y, _tronca_a_larghezza(c, invio["cliente"], "Helvetica-Bold", 13, larghezza_cliente))
+    y_sotto = y - 4 * mm
     if len(invio["ordini"]) > 1:
         c.setFont("Helvetica-Bold", 7.5)
-        c.drawString(x_cliente, y - 4 * mm, f"{len(invio['ordini'])} ORDINI IN UN SOLO INVIO")
+        c.drawString(x_cliente, y_sotto, f"{len(invio['ordini'])} ORDINI IN UN SOLO INVIO")
+        y_sotto -= 4 * mm
+
+    # Avvertenze per riga (vedi scripts/cartellone_pdf.py): su un foglio
+    # appeso in laboratorio una di queste è un DIVIETO — "UNIGROUP: ritiro
+    # in sede, non spedire" — e senza stamparla qualcuno prepara il collo e
+    # lo mette sul bancone delle spedizioni (segnalato da miniMRP il
+    # 23/11/2026, quando il primo cartellone le aveva perse per strada).
+    # Font più grande del riferimento ordine, non più piccolo: è la riga che
+    # deve fermare la mano, non un dettaglio.
+    note = [n for o in invio["ordini"] if (n := o.get("nota"))]
+    for nota in note:
+        c.setFont("Helvetica-Bold", 10)
+        for riga in _a_capo(c, nota.upper(), "Helvetica-Bold", 10, larghezza_cliente, righe_max=2):
+            c.drawString(x_cliente, y_sotto, riga)
+            y_sotto -= 4.6 * mm
 
     y_rif = y
     for o in invio["ordini"]:
         c.setFont("Helvetica", 7)
-        c.drawRightString(larghezza - MARGINE, y_rif, f"{o['order_number']} · consegna {_data_breve(o.get('data_consegna'))}")
+        # "richiesta orig." e non "consegna": è `requested_delivery_date`,
+        # che non viene aggiornata quando il gruppo di uscita cambia — su un
+        # foglio del 24/11 un "consegna 13/11" si legge come un errore
+        # (miniMRP, 23/11/2026). La data che conta è nel titolo del foglio.
+        c.drawRightString(larghezza - MARGINE, y_rif, f"{o['order_number']} · richiesta orig. {_data_breve(o.get('data_consegna'))}")
         y_rif -= 3.2 * mm
         if o.get("in_prenotazione") is False:
             c.setFont("Helvetica-Bold", 7)
@@ -108,7 +128,7 @@ def _riga_invio(c, larghezza, y: float, numero: int, invio: dict) -> float:
 
     # L'altezza della riga la decide il blocco più alto fra cliente e
     # riferimenti: con 3 ordini consolidati i riferimenti sforano.
-    y_minima = min(y - ALTEZZA_RIGA, y_rif - 2 * mm)
+    y_minima = min(y - ALTEZZA_RIGA, y_rif - 2 * mm, y_sotto - 1 * mm)
     c.setLineWidth(0.4)
     c.line(MARGINE, y_minima + 4 * mm, larghezza - MARGINE, y_minima + 4 * mm)
     return y_minima
@@ -168,7 +188,9 @@ def _foglio(c, gruppo: dict):
 
 def make_cartellone_pdf(gruppi: list[dict]) -> bytes:
     """gruppi: [{"etichetta": "sab 07-11", "righe": [{order_number, cliente,
-    data_consegna, in_prenotazione}, ...], "mancanti": ["ORD-..."]}, ...].
+    data_consegna, in_prenotazione, nota}, ...], "mancanti": ["ORD-..."]}, ...].
+    `nota` (opzionale) è l'avvertenza stampata in grassetto sotto il nome
+    del cliente: divieti tipo "RITIRO IN SEDE, NON SPEDIRE" e rischi noti.
     Un foglio (almeno una pagina A4) per gruppo, nell'ordine dato."""
     buf = io.BytesIO()
     c = canvas.Canvas(buf, pagesize=A4)

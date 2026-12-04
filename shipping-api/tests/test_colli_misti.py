@@ -82,10 +82,16 @@ def test_cartonize_order_sfuso_non_entra_in_scatolone_gia_pieno_di_wp40():
     result = cartonize_order(rows, colli_misti=colli_misti)
     assert result["n_scatoloni"] == 2
     primo, secondo = result["scatoloni"]
+    # Dal 21/11/2026 le torte da mezzo chilo occupano posti (3 per posto,
+    # vedi PEZZI_PER_POSTO): le 6 TCAP500IR valgono 2 posti e vengono
+    # piazzate per prime, quindi il primo scatolone non è più solo WP40 —
+    # ma resta pieno (6/6) e il vincolo che il test protegge vale ancora
+    # per la torta da 200, che di posti non ne occupa: NON deve essere
+    # infilata nello scatolone pieno.
     assert primo["posti_usati"] == 6
-    assert all(e["formato"] == "WP40" for e in primo["contenuto"])
-    assert secondo["posti_usati"] == 0
-    assert {e["sku"] for e in secondo["contenuto"]} == {"TCAP200SC", "TCAP500IR"}
+    assert {e["sku"] for e in primo["contenuto"]} == {"TCAP500IR", "CANTS100", "CHMS50", "GRM100", "MSAL080"}
+    assert "TCAP200SC" in {e["sku"] for e in secondo["contenuto"]}
+    assert secondo["posti_usati"] == 2
 
 
 def test_collo_misto_con_formato_e_scatolone_indice_fonde_due_scatoloni():
