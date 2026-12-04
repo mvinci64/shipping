@@ -289,3 +289,95 @@ def test_cancella_pickup_errore_dhl_solleva_dhlapierror(monkeypatch):
         dhl.cancella_pickup(
             dispatch_confirmation_number="PRG-INESISTENTE", requestor_name="Prova", reason="Test",
         )
+
+
+def _crea_spedizione_catturando_payload(monkeypatch, **override):
+    monkeypatch.setenv("DHL_ACCOUNT_NUMBER", "127990547")
+    monkeypatch.setenv("DHL_API_USERNAME", "user")
+    monkeypatch.setenv("DHL_API_PASSWORD", "pass")
+
+    payload_inviato = {}
+
+    class RispostaFinta:
+        status_code = 200
+
+        def json(self):
+            return {"shipmentTrackingNumber": "0000000000", "documents": []}
+
+    def post_finto(url, json, auth, timeout):
+        payload_inviato.update(json)
+        return RispostaFinta()
+
+    monkeypatch.setattr(dhl.requests, "post", post_finto)
+    dhl.crea_spedizione(**_kwargs_crea_spedizione(**override))
+    return payload_inviato["customerDetails"]["receiverDetails"]["contactInformation"]
+
+
+def test_crea_spedizione_insegna_in_companyname_e_anagrafica_in_fullname(monkeypatch):
+    """Caso SARA VOLONTE' (21/11/2026): la merce va consegnata al negozio
+    "AL 77 Gastronomia senza glutine", allo stesso indirizzo. L'insegna
+    deve finire in companyName (quello che il corriere cerca in vetrina) e
+    il nome anagrafico restare come persona di riferimento."""
+    contatto = _crea_spedizione_catturando_payload(
+        monkeypatch,
+        destinatario_nome="AL 77 Gastronomia senza glutine",
+        destinatario_contatto="SARA VOLONTE'",
+    )
+    assert contatto["companyName"] == "AL 77 Gastronomia senza glutine"
+    assert contatto["fullName"] == "SARA VOLONTE'"
+
+
+def test_crea_spedizione_senza_contatto_fullname_uguale_al_nome(monkeypatch):
+    """Caso normale (nessuna insegna censita): comportamento di sempre."""
+    contatto = _crea_spedizione_catturando_payload(monkeypatch)
+    assert contatto["companyName"] == "Cliente Prova"
+    assert contatto["fullName"] == "Cliente Prova"
+
+
+def test_traccia_spedizione_restituisce_peso_rilevato_ed_eventi(monkeypatch):
+    """Il peso RILEVATO da DHL è il solo dato che dica cosa c'era in un
+    collo chiuso, ed è quello su cui fattura: ENOTECA RE 31,4 kg rilevati
+    contro 28,596 dichiarati (29/11/2026)."""
+    monkeypatch.setenv("DHL_ACCOUNT_NUMBER", "127990547")
+    monkeypatch.setenv("DHL_API_USERNAME", "user")
+    monkeypatch.setenv("DHL_API_PASSWORD", "pass")
+
+    class RispostaFinta:
+        status_code = 200
+
+        def json(self):
+            return {"shipments": [{
+                "shipmentTrackingNumber": "1574067622",
+                "totalWeight": 31.4, "unitOfMeasurements": "metric", "numberOfPieces": 4,
+                "estimatedDeliveryDate": "2026-11-30T23:59:00",
+                "events": [
+                    {"date": "2026-11-24", "time": "10:26:29", "description": "Shipment picked up"},
+                    {"date": "2026-11-27", "time": "13:16:30", "description": "Shipment is on hold"},
+                ],
+            }]}
+
+    monkeypatch.setattr(dhl.requests, "get", lambda url, auth, timeout: RispostaFinta())
+    t = dhl.traccia_spedizione("1574067622")
+    assert t["peso_rilevato_kg"] == 31.4
+    assert t["pezzi_rilevati"] == 4
+    assert t["stato"] == "Shipment is on hold"          # ultimo evento, non il campo "status"
+    assert t["data_evento"] == "2026-11-27T13:16:30"
+    assert len(t["eventi"]) == 2
+
+
+def test_traccia_spedizione_senza_peso_rilevato_non_esplode(monkeypatch):
+    """Spedizione appena creata: DHL non ha ancora né peso né eventi."""
+    monkeypatch.setenv("DHL_ACCOUNT_NUMBER", "127990547")
+    monkeypatch.setenv("DHL_API_USERNAME", "user")
+    monkeypatch.setenv("DHL_API_PASSWORD", "pass")
+
+    class RispostaFinta:
+        status_code = 200
+
+        def json(self):
+            return {"shipments": [{"shipmentTrackingNumber": "0000000000"}]}
+
+    monkeypatch.setattr(dhl.requests, "get", lambda url, auth, timeout: RispostaFinta())
+    t = dhl.traccia_spedizione("0000000000")
+    assert t == {"stato": "Nessun evento", "data_evento": None, "consegna_stimata": None,
+                 "peso_rilevato_kg": None, "pezzi_rilevati": None, "eventi": []}

@@ -154,6 +154,7 @@ def crea_spedizione(
     order_number: str,
     product_code: str,
     destinatario_nome: str,
+    destinatario_contatto: str | None = None,
     destinatario_email: str,
     destinatario_telefono: str,
     destinatario_indirizzo: str,
@@ -192,6 +193,13 @@ def crea_spedizione(
     sql/spedizioni_colli_dichiarati.sql) li riporta tutti.
     Se assente, tutti i colli riportano order_number (comportamento di
     sempre per le spedizioni a ordine singolo).
+
+    destinatario_contatto: persona di riferimento, quando il nome del
+    destinatario è l'insegna del negozio e non il nome di chi riceve
+    (vedi sql/destinatario_insegna.sql). Finisce in fullName, mentre
+    destinatario_nome resta companyName — la riga che il corriere cerca
+    su citofono e vetrina. Se assente, fullName = destinatario_nome
+    (comportamento di sempre).
     """
     account, username, password = _credentials()
     if riferimenti_colli is not None and len(riferimenti_colli) != len(pesi_scatoloni_kg):
@@ -249,7 +257,7 @@ def crea_spedizione(
                 },
                 "contactInformation": {
                     "companyName": destinatario_nome,
-                    "fullName": destinatario_nome,
+                    "fullName": destinatario_contatto or destinatario_nome,
                     "email": destinatario_email,
                     "phone": destinatario_telefono,
                 },
@@ -445,6 +453,18 @@ def traccia_spedizione(shipment_tracking_number: str) -> dict:
         "stato": ultimo["description"] if ultimo else "Nessun evento",
         "data_evento": f"{ultimo['date']}T{ultimo['time']}" if ultimo else None,
         "consegna_stimata": dati.get("estimatedDeliveryDate"),
+        # Peso RILEVATO da DHL e numero di pezzi presi in carico: è il solo
+        # dato della catena che dica cosa c'era davvero in un collo chiuso,
+        # ed è quello su cui DHL fattura. Confrontato col peso dichiarato
+        # serve a due cose: accorgersi di un collo partito incompleto
+        # (DUCA DI SALAPARUTA, 25/11/2026) e verificare un addebito più alto
+        # del previsto (ENOTECA RE, 31,4 kg rilevati contro 28,596
+        # dichiarati, 29/11/2026). Attenzione: quando DHL non ripesa,
+        # `totalWeight` ripete il peso dichiarato — quindi l'uguaglianza
+        # non prova che il collo fosse completo, solo la differenza prova
+        # il contrario.
+        "peso_rilevato_kg": dati.get("totalWeight"),
+        "pezzi_rilevati": dati.get("numberOfPieces"),
         "eventi": [
             {"data": f"{e['date']}T{e['time']}", "descrizione": e["description"]}
             for e in eventi

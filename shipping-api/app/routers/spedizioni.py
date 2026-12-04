@@ -31,6 +31,9 @@ class SpedizioneResponse(BaseModel):
     tracking_url: str | None
     dispatch_confirmation_number: str | None
     errore: str | None
+    # Importo deciso a mano al posto del calcolato (vedi
+    # sql/spedizioni_contrassegno_forzato.sql): None nel caso normale.
+    contrassegno_forzato_eur: float | None = None
     creata_at: str
     confermata_at: str | None
     ritirata_at: str | None
@@ -68,58 +71,32 @@ def _cap_destinatario(destinatario: dict) -> str:
     return destinatario.get("cap") or _estrai_cap(destinatario["indirizzo"])
 
 
-# Coda "<CAP> <CITTÀ> (<PROV>)" di shipping_address, es.
-# "GLI AMICI DEL GALLI VIA SAN GIUSEPPE 18 21047 SARONNO (VA)".
-DESTINAZIONE_RE = re.compile(r"(?<!\d)(\d{5})(?!\d)\s+(.+?)\s*\(\s*([A-Za-z]{2})\s*\)\s*$")
-
-
 def _destinazione(destinatario: dict) -> tuple[str, str, str]:
-    """CAP, città e provincia da mandare al corriere — (cap, citta, prov).
+    """CAP, città e provincia da mandare al corriere — (cap, citta, prov):
+    quelli di `customers` (cap/city/province), col CAP preso da
+    shipping_address solo se la colonna è vuota (vedi _cap_destinatario).
 
-    Normalmente vengono da customers (cap/city/province). Ma quelle
-    colonne descrivono la SEDE del cliente, mentre shipping_address è la
-    destinazione merce: quando le due differiscono davvero, prenderle da
-    fonti diverse produce un indirizzo ibrido. Caso reale GLI AMICI DEL
-    GALLI (IMPORT-DMLAB-20261027-01, 28/10/2026): via di Saronno (VA) con
-    CAP, città e provincia di Turate (CO), due comuni e due province
-    diverse — segnalato dal team del Portal, il cui import popola
-    customers.cap dal CustomerPostcode della sede legale.
+    Fra il 28/10 e il 28/11/2026 qui c'era una regola in più: quando da
+    shipping_address si leggeva una destinazione completa che differiva
+    dall'anagrafica SIA per città SIA per CAP, si prendeva quella. Era
+    stata scritta su un caso solo — GLI AMICI DEL GALLI
+    (IMPORT-DMLAB-20261027-01): via di Saronno (VA) in shipping_address,
+    Turate (CO) in anagrafica, due comuni e due province. **Quella regola
+    sbagliava, e l'utente l'ha corretta il 28/11/2026: la merce va a
+    TURATE**, cioè all'anagrafica, e il Saronno scritto nell'indirizzo è
+    il dato vecchio.
 
-    Regola: si usa la destinazione di shipping_address — tutta intera,
-    CAP+città+provincia insieme, mai mischiata con l'anagrafica — solo
-    quando da quel testo si legge una destinazione completa che differisce
-    dall'anagrafica SIA per città SIA per CAP. In ogni altro caso resta il
-    comportamento di sempre.
-
-    Servono entrambe le condizioni, per due motivi distinti misurati sui
-    121 ordini in prenotazione (28/10/2026):
-
-    - città diversa ma stesso CAP non è un'altra destinazione, è un altro
-      NOME dello stesso posto, e cambiarlo non migliora l'instradamento
-      (DHL instrada sul CAP) mentre rischia un rifiuto per città non
-      valida per quel CAP. Casi reali: IL CORAZZIERE "22046 BAGGERO"
-      contro MERONE in anagrafica (Baggero è una frazione di Merone), e
-      PALLARO ENRICO "21100 VARESE" contro VIGGIU.
-    - CAP diverso ma stessa città è quasi sempre un dato sbagliato nel
-      testo libero: PASTICCERIA ERNANI (IMPORT-DMLAB-20260706-01) riporta
-      22070 per LURATE CACCIVIO, il cui CAP reale è 22075 come in
-      anagrafica. Fidarsi del CAP parsato avrebbe spedito sul CAP errato.
-
-    Con entrambe le condizioni l'unico ordine che cambia comportamento è
-    proprio GLI AMICI DEL GALLI."""
-    citta_anagrafica = (destinatario.get("citta") or "").strip()
-    prov_anagrafica = (destinatario.get("provincia") or "").strip()
-    cap_corrente = _cap_destinatario(destinatario)
-
-    match = DESTINAZIONE_RE.search(destinatario.get("indirizzo") or "")
-    if match:
-        cap_sped, citta_sped, prov_sped = match.group(1), match.group(2).strip(), match.group(3).upper()
-        citta_diversa = bool(citta_sped) and citta_sped.casefold() != citta_anagrafica.casefold()
-        cap_diverso = cap_sped != cap_corrente
-        if citta_diversa and cap_diverso:
-            return cap_sped, citta_sped, prov_sped
-
-    return cap_corrente, citta_anagrafica, prov_anagrafica
+    Perché la rimuoviamo invece di invertirla: la differenza fra due
+    campi dice che uno dei due è sbagliato, non QUALE — e l'unico ordine
+    su cui l'avevamo tarata ci ha smentito. Quando una destinazione
+    davvero non è quella dell'anagrafica, è un dato da correggere alla
+    fonte o da registrare in modo esplicito (come l'insegna in
+    viscotta.destinatari_insegna), non da indovinare con un'euristica."""
+    return (
+        _cap_destinatario(destinatario),
+        (destinatario.get("citta") or "").strip(),
+        (destinatario.get("provincia") or "").strip(),
+    )
 
 
 # Prefissi di via noti, per tagliare via il nome azienda quando precede la
@@ -206,6 +183,25 @@ def _contrassegno_eur(order_number: str, ordine: dict) -> float | None:
     return ordine["grand_total"]
 
 
+def _vieta_tassativa_con_contrassegno(product_code: str | None, contrassegno_eur: float | None) -> None:
+    """Il contrassegno (servizio KB) NON è disponibile sul prodotto della
+    tassativa: DHL risponde 400 / codice 7008 "Special Service Code 'KB' is
+    not available between this origin and destination" — verificato su
+    VERDE PISTACCHIO il 28/11/2026, bozza finita 'fallita'. Le due cose si
+    escludono, quindi conviene dirlo prima di provare a emettere l'etichetta
+    invece di scoprirlo dall'errore di DHL."""
+    if product_code == PRODOTTO_TASSATIVA and contrassegno_eur is not None:
+        raise HTTPException(
+            status_code=422,
+            detail=(
+                f"Contrassegno ({contrassegno_eur:.2f} EUR) e consegna tassativa 12:00 "
+                f"(prodotto {PRODOTTO_TASSATIVA}) non sono compatibili: DHL non offre il servizio "
+                "contrassegno su quel prodotto (errore 7008). Scegliere: contrassegno col prodotto "
+                "standard N, oppure tassativa senza contrassegno."
+            ),
+        )
+
+
 def _pesi_scatoloni_kg(order_number: str, ordine: dict) -> list[float]:
     """Usa SEMPRE _cartonize_ordine_reale (colli misti manuali inclusi):
     cartonize_order() diretta ignora i colli misti registrati per l'ordine
@@ -236,15 +232,54 @@ def _quota(destinatario: dict, pesi_kg: list[float], data_iso: str) -> dict:
         raise HTTPException(status_code=502, detail={"dhl_status": exc.status_code, "dhl_payload": exc.payload}) from exc
 
 
-def _scegli_prodotto(risposta_dhl: dict) -> tuple[str, float | None]:
+# Prodotto DHL per la consegna TASSATIVA entro mezzogiorno. DHL ne offre
+# anche altri a orario (O = 10:30, I = 9:00) ma più cari: il 12:00 è quello
+# che il titolare ha scelto come standard per le tassative (28/11/2026).
+PRODOTTO_TASSATIVA = "1"
+
+
+def _scegli_prodotto(
+    risposta_dhl: dict, product_code: str | None = None, tassativa: bool = False,
+) -> tuple[str, float | None]:
     """EXPRESS DOMESTIC standard di default (il prodotto giusto per noi,
     vedi email Alessandro Menna 31/08); altrimenti il primo prodotto
     restituito. La risposta /rates può contenere prodotti non pertinenti
-    (es. MEDICAL EXPRESS) — non va preso il primo alla cieca."""
+    (es. MEDICAL EXPRESS) — non va preso il primo alla cieca.
+
+    product_code: forza un prodotto diverso, e serve per le **consegne
+    tassative** — "DOM EXPRESS DOMESTIC 12:00", codice "1", che consegna
+    entro mezzogiorno invece che entro le 23:59 (richiesta dell'utente per
+    VINI & TAVOLA, 26/11/2026; su Cremona costa 86,23 € contro 67,55).
+    La disponibilità dipende dalla LOCALITÀ: /rates restituisce solo i
+    prodotti serviti per quel CAP, quindi un codice non presente va
+    rifiutato qui con l'elenco di quelli validi — se lo si mandasse a
+    /shipments, DHL risponderebbe 404 "product not available" e la
+    spedizione nascerebbe fallita senza spiegare perché."""
     prodotti = risposta_dhl.get("products", [])
     if not prodotti:
         raise HTTPException(status_code=502, detail="MyDHL API non ha restituito nessun prodotto")
-    scelto = next((p for p in prodotti if p["productName"] == "EXPRESS DOMESTIC"), prodotti[0])
+    if product_code:
+        scelto = next((p for p in prodotti if p["productCode"] == product_code), None)
+        if scelto is None:
+            disponibili = ", ".join(f'{p["productCode"]} ({p["productName"]})' for p in prodotti)
+            raise HTTPException(
+                status_code=422,
+                detail=(
+                    f"Prodotto '{product_code}' non disponibile per questa destinazione. "
+                    f"Disponibili: {disponibili}"
+                ),
+            )
+    elif tassativa:
+        # Regola del titolare (28/11/2026): chi paga con bonifico anticipato
+        # "si premia" con la consegna entro mezzogiorno, dove c'è. Se il CAP
+        # non la serve non è un errore: si torna allo standard, perché la
+        # tassativa è un regalo e non un impegno preso col cliente.
+        scelto = next(
+            (p for p in prodotti if p["productCode"] == PRODOTTO_TASSATIVA),
+            next((p for p in prodotti if p["productName"] == "EXPRESS DOMESTIC"), prodotti[0]),
+        )
+    else:
+        scelto = next((p for p in prodotti if p["productName"] == "EXPRESS DOMESTIC"), prodotti[0])
     prezzo = next((pr["price"] for pr in scelto.get("totalPrice", []) if pr["currencyType"] == "BILLC"), None)
     return scelto["productCode"], prezzo
 
@@ -434,6 +469,8 @@ def crea_bozza_spedizione(
     order_number: str,
     ordini_aggregati: list[str] | None = None,
     colli_dichiarati: list[ColloDichiarato] | None = None,
+    product_code: str | None = None,
+    contrassegno_eur: float | None = None,
 ) -> SpedizioneResponse:
     """Crea la bozza (stato 'bozza'): quota via /rates e salva su DB.
     Nessuna chiamata DHL con effetto reale — solo /rates, come /valida.
@@ -443,7 +480,16 @@ def crea_bozza_spedizione(
     fisico, un'etichetta, un ritiro) — caso reale STREGATE TEA SHOP con
     due ordini separati, 21/10/2026. order_number fa da capofila; pesi e
     contrassegno della bozza sono quelli di tutti gli ordini insieme.
-    Vedi _valida_consolidamento per i controlli applicati."""
+    Vedi _valida_consolidamento per i controlli applicati.
+
+    product_code: forza un prodotto DHL. Senza, il prodotto lo scegle la
+    regola del titolare (28/11/2026): **contrassegno -> standard "N"**,
+    **anticipato -> tassativa 12:00 ("1") dove il CAP la serve**, perché
+    la consegna entro mezzogiorno è il "premio" per chi paga in anticipo e
+    perché DHL non offre il contrassegno sul prodotto della tassativa. Il prodotto va deciso ALLA CREAZIONE: una volta emesso
+    l'AWB non si cambia più né via API né dal portale — serve l'intervento
+    del referente DHL (indicazione DHL del 26/11/2026). Vedi
+    _scegli_prodotto per i codici validi per destinazione."""
     aggregati = ordini_aggregati or []
     if aggregati:
         _valida_consolidamento(order_number, aggregati)
@@ -460,14 +506,29 @@ def crea_bozza_spedizione(
         pesi_kg = pesi_calcolati
         dichiarati = None
 
+    # L'importo forzato vince sul calcolato: serve quando l'ordine a
+    # sistema è sbagliato e il corriere deve incassare un'altra cifra —
+    # caso reale L'ANGOLO DI BARBARA (29/11/2026), grand_total 608,30 €
+    # contro 555,50 € da incassare.
+    if contrassegno_eur is not None and contrassegno_eur <= 0:
+        raise HTTPException(
+            status_code=422,
+            detail="contrassegno_eur deve essere positivo: per non chiedere nulla al corriere "
+                   "si usa payment_advance_discount sull'ordine, non un contrassegno a zero",
+        )
+    contrassegno = contrassegno_eur or _contrassegno_totale(tutti_gli_ordini)
+    _vieta_tassativa_con_contrassegno(product_code, contrassegno)
     risposta_dhl = _quota(destinatario, pesi_kg, _prossima_data_spedizione())
-    product_code, prezzo = _scegli_prodotto(risposta_dhl)
+    product_code, prezzo = _scegli_prodotto(
+        risposta_dhl, product_code, tassativa=contrassegno is None,
+    )
     bozza = db.crea_spedizione_bozza(
         order_number=order_number, corriere="dhl", product_code=product_code,
         pesi_scatoloni_kg=pesi_kg, prezzo_stimato_eur=prezzo,
         ordini_aggregati=aggregati, colli_dichiarati=dichiarati,
+        contrassegno_forzato_eur=contrassegno_eur,
     )
-    return SpedizioneResponse(**bozza, contrassegno_eur=_contrassegno_totale(tutti_gli_ordini))
+    return SpedizioneResponse(**bozza, contrassegno_eur=contrassegno)
 
 
 @router.post("/spedizioni/ritiro-a-mano/{order_number}", response_model=SpedizioneResponse)
@@ -677,6 +738,12 @@ class RigaTracking(BaseModel):
     tracking_url: str | None
     stato_dhl: str | None
     consegna_stimata: str | None
+    # Peso dichiarato da noi e peso rilevato da DHL, accanto: lo scarto è
+    # ciò su cui DHL fattura, e un peso rilevato MOLTO più basso del
+    # dichiarato è il segnale di un collo partito incompleto.
+    peso_dichiarato_kg: float | None = None
+    peso_rilevato_kg: float | None = None
+    scarto_peso_kg: float | None = None
     eventi: list[EventoTracking]
     errore: str | None
 
@@ -699,18 +766,25 @@ def tracking_spedizioni(
 
     righe = []
     for s in db.fetch_spedizioni_tracciabili(data_da, data_a):
+        peso_rilevato = None
         try:
             tracking = dhl.traccia_spedizione(s["shipment_tracking_number"])
             stato_dhl, consegna_stimata, eventi, errore = (
                 tracking["stato"], tracking["consegna_stimata"], tracking["eventi"], None,
             )
+            peso_rilevato = tracking["peso_rilevato_kg"]
         except (dhl.DHLConfigError, dhl.DHLAPIError) as exc:
             stato_dhl, consegna_stimata, eventi, errore = None, None, [], str(exc)
+        dichiarato = round(sum(float(p) for p in s["pesi_scatoloni_kg"]), 3) if s.get("pesi_scatoloni_kg") else None
         righe.append(RigaTracking(
             order_number=s["order_number"], cliente=s["cliente"], data_consegna=s["data_consegna"],
             stato=s["stato"], shipment_tracking_number=s["shipment_tracking_number"],
             dispatch_confirmation_number=s["dispatch_confirmation_number"], tracking_url=s["tracking_url"],
-            stato_dhl=stato_dhl, consegna_stimata=consegna_stimata, eventi=eventi, errore=errore,
+            stato_dhl=stato_dhl, consegna_stimata=consegna_stimata,
+            peso_dichiarato_kg=dichiarato, peso_rilevato_kg=peso_rilevato,
+            scarto_peso_kg=(round(peso_rilevato - dichiarato, 3)
+                            if peso_rilevato is not None and dichiarato is not None else None),
+            eventi=eventi, errore=errore,
         ))
     return righe
 
@@ -722,7 +796,10 @@ def _con_contrassegno(spedizione: dict) -> SpedizioneResponse:
     cifra da riscuotere, ed è quella sbagliata)."""
     return SpedizioneResponse(
         **spedizione,
-        contrassegno_eur=_contrassegno_totale(db.ordini_di_spedizione(spedizione)),
+        contrassegno_eur=(
+            spedizione["contrassegno_forzato_eur"]
+            or _contrassegno_totale(db.ordini_di_spedizione(spedizione))
+        ),
     )
 
 
@@ -824,11 +901,25 @@ def conferma_spedizione(spedizione_id: str) -> SpedizioneResponse:
         riferimenti_colli = [[o] for o in riferimenti_per_collo]
 
     cap_dest, citta_dest, prov_dest = _destinazione(destinatario)
+    nome_anagrafico = destinatario["nome"] or ordine["cliente"]
+    # Il contrassegno si calcola adesso, non alla bozza: se il pagamento è
+    # cambiato nel frattempo (succede: un ordine passa ad anticipato, o il
+    # contrario) una bozza in tassativa diventerebbe inemettibile. Meglio
+    # fermarsi qui che farsi rifiutare da DHL con la spedizione a metà.
+    contrassegno_da_inviare = (
+        spedizione["contrassegno_forzato_eur"] or _contrassegno_totale(ordini_spedizione)
+    )
+    _vieta_tassativa_con_contrassegno(spedizione["product_code"], contrassegno_da_inviare)
     try:
         risposta = dhl.crea_spedizione(
             order_number=spedizione["order_number"],
             product_code=spedizione["product_code"],
-            destinatario_nome=destinatario["nome"] or ordine["cliente"],
+            # Se il punto di consegna ha un'insegna diversa dalla ragione
+            # sociale, sull'etichetta va l'insegna (è quella scritta sulla
+            # vetrina) e il nome anagrafico resta come persona di
+            # riferimento — vedi sql/destinatario_insegna.sql.
+            destinatario_nome=destinatario["insegna"] or nome_anagrafico,
+            destinatario_contatto=nome_anagrafico if destinatario["insegna"] else None,
             destinatario_email=destinatario["email"] or "",
             destinatario_telefono=destinatario["telefono"] or "",
             destinatario_indirizzo=_indirizzo_spedizione(destinatario["indirizzo"]),
@@ -841,7 +932,7 @@ def conferma_spedizione(spedizione_id: str) -> SpedizioneResponse:
             # Totale di tutti gli ordini della spedizione: il corriere
             # riscuote una volta sola alla consegna (vedi
             # _contrassegno_totale).
-            contrassegno_eur=_contrassegno_totale(ordini_spedizione),
+            contrassegno_eur=contrassegno_da_inviare,
             # Ogni collo porta il riferimento del proprio ordine (allineato
             # ai pesi dal controllo qui sopra).
             riferimenti_colli=riferimenti_colli,
@@ -862,7 +953,11 @@ def conferma_spedizione(spedizione_id: str) -> SpedizioneResponse:
         tracking_url=f"https://www.dhl.com/it-it/home/tracciabilita.html?tracking-id={tracking_number}&submit=1",
         etichetta_pdf=base64.b64decode(etichetta_b64),
     )
-    return SpedizioneResponse(**aggiornata)
+    # Si riporta l'importo REALMENTE inviato a DHL: finora la risposta della
+    # conferma lo mostrava sempre vuoto (il modello non lo rileggeva), e su
+    # VIANI il 22/11 è servita l'etichetta per sapere che il contrassegno
+    # era partito.
+    return SpedizioneResponse(**aggiornata, contrassegno_eur=contrassegno_da_inviare)
 
 
 @router.get("/spedizioni/{spedizione_id}/etichetta")

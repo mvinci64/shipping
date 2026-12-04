@@ -154,24 +154,30 @@ def fetch_destinatario(order_number: str) -> dict | None:
     dhl.crea_spedizione (non per /rates); se customers.phone è vuoto si fa
     fallback su easyfatt.tanagrafica (tel poi cell). Molti clienti restano
     comunque senza telefono/indirizzo in nessuna delle due fonti — vedi
-    note in routers/spedizioni.py."""
+    note in routers/spedizioni.py.
+
+    insegna: nome con cui la merce va consegnata quando differisce da
+    company_name (insegna del negozio allo stesso indirizzo — vedi
+    sql/destinatario_insegna.sql). None nel caso normale."""
     with get_connection() as conn:
         row = conn.execute(
             """
             SELECT c.company_name, COALESCE(NULLIF(c.shipping_address, ''), a.indirizzo) AS shipping_address,
                    c.city, c.province,
                    c.country, c.email, c.cap,
-                   COALESCE(NULLIF(c.phone, ''), a.tel, a.cell) AS telefono
+                   COALESCE(NULLIF(c.phone, ''), a.tel, a.cell) AS telefono,
+                   i.insegna
             FROM viscotta.orders o
             JOIN viscotta.customers c ON c.id = o.customer_id
             LEFT JOIN easyfatt.tanagrafica a ON a.codanagr = c.code
+            LEFT JOIN viscotta.destinatari_insegna i ON i.customer_id = c.id
             WHERE o.order_number = %s
             """,
             (order_number,),
         ).fetchone()
     if row is None:
         return None
-    nome, indirizzo, citta, provincia, paese, email, cap, telefono = row
+    nome, indirizzo, citta, provincia, paese, email, cap, telefono, insegna = row
     return {
         "nome": nome,
         "indirizzo": indirizzo,
@@ -181,6 +187,7 @@ def fetch_destinatario(order_number: str) -> dict | None:
         "email": email,
         "cap": cap or None,
         "telefono": telefono,
+        "insegna": insegna or None,
     }
 
 
@@ -238,7 +245,7 @@ _COLONNE_SPEDIZIONE = """
     id, order_number, corriere, stato, product_code, pesi_scatoloni_kg,
     prezzo_stimato_eur, shipment_tracking_number, tracking_url,
     dispatch_confirmation_number, errore, creata_at, confermata_at, ritirata_at,
-    ordini_aggregati, colli_dichiarati
+    ordini_aggregati, colli_dichiarati, contrassegno_forzato_eur
 """
 
 # Un ordine QUALSIASI della spedizione, capofila o aggregato (vedi
@@ -261,7 +268,7 @@ def _spedizione_da_riga(row) -> dict:
     (id_, order_number, corriere, stato, product_code, pesi_scatoloni_kg,
      prezzo_stimato_eur, shipment_tracking_number, tracking_url,
      dispatch_confirmation_number, errore, creata_at, confermata_at, ritirata_at,
-     ordini_aggregati, colli_dichiarati) = row
+     ordini_aggregati, colli_dichiarati, contrassegno_forzato_eur) = row
     return {
         "id": str(id_),
         "order_number": order_number,
@@ -282,6 +289,12 @@ def _spedizione_da_riga(row) -> dict:
         "creata_at": creata_at.isoformat(),
         "confermata_at": confermata_at.isoformat() if confermata_at else None,
         "ritirata_at": ritirata_at.isoformat() if ritirata_at else None,
+        # None = contrassegno calcolato dai totali degli ordini (caso
+        # normale); valorizzato = importo deciso a mano e inviato a DHL
+        # al posto del calcolato (vedi sql/spedizioni_contrassegno_forzato.sql).
+        "contrassegno_forzato_eur": (
+            float(contrassegno_forzato_eur) if contrassegno_forzato_eur is not None else None
+        ),
     }
 
 
@@ -290,6 +303,7 @@ def crea_spedizione_bozza(
     pesi_scatoloni_kg: list[float], prezzo_stimato_eur: float | None,
     ordini_aggregati: list[str] | None = None,
     colli_dichiarati: list[dict] | None = None,
+    contrassegno_forzato_eur: float | None = None,
 ) -> dict:
     """Crea la riga in stato 'bozza' — nessuna chiamata DHL con effetto
     reale è ancora avvenuta a questo punto (solo /rates, già fatto dal
@@ -304,19 +318,25 @@ def crea_spedizione_bozza(
     impacchettato diversamente dalla regola dei 6 posti (vedi
     sql/spedizioni_colli_dichiarati.sql). Quando è valorizzato,
     pesi_scatoloni_kg deve esserne la proiezione (un peso per pacco, nello
-    stesso ordine), così tutto ciò che legge i pesi resta coerente."""
+    stesso ordine), così tutto ciò che legge i pesi resta coerente.
+
+    contrassegno_forzato_eur: importo da chiedere al corriere al posto del
+    totale degli ordini, quando l'ordine a sistema è sbagliato (vedi
+    sql/spedizioni_contrassegno_forzato.sql). None = calcolato."""
     with get_connection() as conn:
         row = conn.execute(
             f"""
             INSERT INTO viscotta.spedizioni
                 (order_number, corriere, product_code, pesi_scatoloni_kg,
-                 prezzo_stimato_eur, ordini_aggregati, colli_dichiarati)
-            VALUES (%s, %s, %s, %s, %s, %s, %s)
+                 prezzo_stimato_eur, ordini_aggregati, colli_dichiarati,
+                 contrassegno_forzato_eur)
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
             RETURNING {_COLONNE_SPEDIZIONE}
             """,
             (order_number, corriere, product_code, pesi_scatoloni_kg,
              prezzo_stimato_eur, ordini_aggregati or [],
-             Jsonb(colli_dichiarati) if colli_dichiarati is not None else None),
+             Jsonb(colli_dichiarati) if colli_dichiarati is not None else None,
+             contrassegno_forzato_eur),
         ).fetchone()
         conn.commit()
     return _spedizione_da_riga(row)
@@ -918,7 +938,7 @@ def fetch_spedizioni_tracciabili(data_da, data_a) -> list[dict]:
             SELECT DISTINCT ON (so.order_number)
                 so.order_number, c.company_name, s.stato,
                 s.shipment_tracking_number, s.dispatch_confirmation_number,
-                s.tracking_url, o.requested_delivery_date
+                s.tracking_url, o.requested_delivery_date, s.pesi_scatoloni_kg
             FROM viscotta.spedizioni s
             CROSS JOIN LATERAL unnest(ARRAY[s.order_number] || s.ordini_aggregati)
                 AS so(order_number)
@@ -940,8 +960,11 @@ def fetch_spedizioni_tracciabili(data_da, data_a) -> list[dict]:
             "dispatch_confirmation_number": prg,
             "tracking_url": tracking_url,
             "data_consegna": data_consegna.isoformat() if data_consegna else None,
+            # serve al confronto col peso rilevato da DHL (vedi
+            # routers/spedizioni.tracking_spedizioni)
+            "pesi_scatoloni_kg": [float(x) for x in pesi] if pesi else [],
         }
-        for order_number, cliente, stato, tracking, prg, tracking_url, data_consegna in rows
+        for order_number, cliente, stato, tracking, prg, tracking_url, data_consegna, pesi in rows
     ]
 
 

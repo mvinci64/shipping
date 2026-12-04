@@ -34,3 +34,43 @@ def test_contrassegno_senza_grand_total_solleva_422_esplicito():
     with pytest.raises(HTTPException) as exc:
         _contrassegno_eur("ORD-TEST", ordine)
     assert exc.value.status_code == 422
+
+
+# ---------------------------------------------------------------------------
+# Contrassegno con importo forzato a mano
+# (sql/spedizioni_contrassegno_forzato.sql, 29/11/2026)
+# ---------------------------------------------------------------------------
+import pytest
+from fastapi import HTTPException
+
+from app.routers.spedizioni import _vieta_tassativa_con_contrassegno
+
+
+def _importo_effettivo(spedizione: dict, calcolato: float | None) -> float | None:
+    """Stessa espressione usata da conferma_spedizione e _con_contrassegno:
+    l'importo forzato vince sul calcolato."""
+    return spedizione["contrassegno_forzato_eur"] or calcolato
+
+
+def test_importo_forzato_vince_sul_calcolato():
+    """L'ANGOLO DI BARBARA: grand_total 608,30 € ma da incassare 555,50 —
+    l'ordine a sistema era sbagliato e la conferma è stata rifatta in
+    EasyFatt."""
+    assert _importo_effettivo({"contrassegno_forzato_eur": 555.50}, 608.30) == 555.50
+
+
+def test_senza_importo_forzato_resta_il_calcolato():
+    assert _importo_effettivo({"contrassegno_forzato_eur": None}, 608.30) == 608.30
+
+
+def test_ordine_anticipato_resta_senza_contrassegno():
+    """Nessun importo forzato e ordine in anticipo: non si chiede nulla."""
+    assert _importo_effettivo({"contrassegno_forzato_eur": None}, None) is None
+
+
+def test_importo_forzato_resta_incompatibile_con_la_tassativa():
+    """Il vincolo di DHL (errore 7008) non cambia perché l'importo è
+    deciso a mano: KB non esiste sul prodotto della tassativa."""
+    with pytest.raises(HTTPException) as exc:
+        _vieta_tassativa_con_contrassegno("1", 555.50)
+    assert exc.value.status_code == 422
