@@ -25,6 +25,16 @@ POSTI_PER_SKU = {
     "MGUS500": {"WP50": 4, "WP40": 2},
 }
 
+# Righe d'ordine che NON sono merce: non si imballano, non pesano, non sono
+# "non censite". Oggi solo il contributo spese di spedizione, che il Portal
+# ha iniziato a mettere in riga d'ordine (è a catalogo, attivo, 10,00 € —
+# ed è la riga che mancando è costata 12,20 € di contrassegno su BARRA
+# DANILO). Senza questo elenco finirebbe fra i non_censiti e il piano del
+# giorno mostrerebbe al reparto un falso allarme su una riga contabile.
+# `SPEX` è il secondo codice trasporto visto sui documenti (Nobili Egoisti,
+# settembre 2025).
+SKU_NON_MERCE = frozenset({"SP", "SPEX"})
+
 # Sfusi che però OCCUPANO posti: pezzi per posto. Uno sfuso di norma riempie
 # gli spazi residui senza costare niente (vedi SFUSO_SKUS), e per le torte da
 # 200 va bene così. Ma la Torta Caprese da mezzo chilo misura 21×21 cm: tre
@@ -435,6 +445,30 @@ def cartonize_order(rows, colli_misti: list[dict] | None = None, kit_senza_disti
         for comp in cm["componenti"]:
             consumo[comp["sku"]] = consumo.get(comp["sku"], 0) + comp["pezzi"]
 
+    # Le righe non merce (vedi SKU_NON_MERCE) escono di scena subito: non
+    # vanno imballate né segnalate, e non devono consumare un collo misto.
+    rows = [r for r in rows if r["sku"].strip().upper() not in SKU_NON_MERCE]
+
+    # Quantità con la virgola: `int(float(...))` TRONCA, quindi una riga da
+    # 0,3 diventa 0 e spariscee senza lasciare traccia — il collo pesa più
+    # del dichiarato e lo scopre la bilancia di DHL. Non sappiamo
+    # rappresentare mezzo pezzo (il peso è per pezzo intero), ma il guasto
+    # non è non saperlo: è non dirlo. Qui la frazione viene segnalata e
+    # l'intero troncato resta quello di prima, così niente cambia nei pesi
+    # già visti e il reparto legge l'avviso. Caso che lo renderà reale: il
+    # formato da 500 g che oggi viaggia sotto BRUT1KG (0,3 kg su BAR IEZZI,
+    # 0,5 MSAL1KG su SPIZZICHIAMO) — nasce in EasyFatt, non ancora negli
+    # ordini del Portal.
+    frazioni = [
+        {
+            "sku": r["sku"].strip(),
+            "qta": float(r["qta"]),
+            "pezzi_considerati": int(float(r["qta"])),
+        }
+        for r in rows
+        if float(r["qta"]) != int(float(r["qta"]))
+    ]
+
     disponibile: dict[str, int] = {}
     for r in rows:
         sku = r["sku"].strip()
@@ -509,6 +543,9 @@ def cartonize_order(rows, colli_misti: list[dict] | None = None, kit_senza_disti
         "posti_liberi_ultimo": max(0, POSTI_SCATOLONE - cartons[-1]["posti_usati"]) if cartons else 0,
         "peso_totale_kg": round(sum(c["peso_g"] for c in cartons) / 1000, 2),
         "non_censiti": non_censiti,
+        # Righe con quantità non intera: la frazione è stata troncata e NON
+        # è imballata né pesata (vedi sopra).
+        "quantita_frazionarie": frazioni,
         "kit_senza_distinta": [
             {"sku": sku, "qta": qta}
             for sku, qta in sorted(

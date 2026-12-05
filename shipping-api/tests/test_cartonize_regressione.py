@@ -179,3 +179,50 @@ def test_monogusto_hanno_la_capacita_della_propria_famiglia():
                [c["peso_g"] for c in atteso["scatoloni"]], sku
         assert [c["posti_usati"] for c in variante["scatoloni"]] == \
                [c["posti_usati"] for c in atteso["scatoloni"]], sku
+
+
+# ---------------------------------------------------------------------------
+# Righe non merce e quantità frazionarie (05/12/2026)
+# ---------------------------------------------------------------------------
+
+def test_riga_spese_spedizione_non_e_merce():
+    """`SP` (contributo spese di spedizione) è a catalogo e il Portal ha
+    iniziato a metterlo in riga d'ordine: non si imballa, non pesa e NON è
+    un non censito — altrimenti il piano del giorno mostra al reparto un
+    falso allarme su una riga contabile."""
+    con_spese = cartonize_order([{"sku": "CHMS50", "qta": 24}, {"sku": "SP", "qta": 1}])
+    senza = cartonize_order([{"sku": "CHMS50", "qta": 24}])
+    assert con_spese["non_censiti"] == []
+    assert con_spese["peso_totale_kg"] == senza["peso_totale_kg"]
+    assert con_spese["n_scatoloni"] == senza["n_scatoloni"]
+
+
+def test_anche_spex_e_minuscolo_valgono_come_non_merce():
+    r = cartonize_order([{"sku": "CHMS50", "qta": 24}, {"sku": " spex ", "qta": 1}])
+    assert r["non_censiti"] == []
+    assert r["quantita_frazionarie"] == []
+
+
+def test_quantita_frazionaria_segnalata_invece_di_sparire():
+    """Una riga da 0,3 diventava 0 pezzi e spariva SENZA traccia: il collo
+    pesava più del dichiarato e lo scopriva la bilancia di DHL. Adesso la
+    frazione è segnalata; i pezzi imballati restano quelli troncati."""
+    r = cartonize_order([{"sku": "BRUT150", "qta": 12}, {"sku": "MSAL1KG", "qta": 0.3}])
+    assert r["quantita_frazionarie"] == [
+        {"sku": "MSAL1KG", "qta": 0.3, "pezzi_considerati": 0}
+    ]
+    # il peso non cambia: la frazione non è imballata, è solo dichiarata
+    assert r["peso_totale_kg"] == cartonize_order([{"sku": "BRUT150", "qta": 12}])["peso_totale_kg"]
+
+
+def test_quantita_frazionaria_sopra_uno_segnala_la_parte_persa():
+    r = cartonize_order([{"sku": "MSAL1KG", "qta": 2.5}])
+    assert r["quantita_frazionarie"] == [
+        {"sku": "MSAL1KG", "qta": 2.5, "pezzi_considerati": 2}
+    ]
+    assert r["scatoloni"][0]["contenuto"][0]["pezzi"] == 2
+
+
+def test_quantita_intere_non_producono_avvisi():
+    r = cartonize_order([{"sku": "MSAL1KG", "qta": 2}, {"sku": "CHMS50", "qta": 24.0}])
+    assert r["quantita_frazionarie"] == []

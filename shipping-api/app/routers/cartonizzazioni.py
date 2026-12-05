@@ -59,6 +59,14 @@ class SkuNonCensito(BaseModel):
     qta: float
 
 
+class QuantitaFrazionaria(BaseModel):
+    """Riga d'ordine con quantità non intera: la frazione è stata troncata,
+    quindi NON è imballata né pesata — vedi cartonize.cartonize_order."""
+    sku: str
+    qta: float
+    pezzi_considerati: int
+
+
 class RisultatoCartonizzazione(BaseModel):
     order_number: str
     scatoloni: list[Scatolone]
@@ -66,6 +74,7 @@ class RisultatoCartonizzazione(BaseModel):
     posti_liberi_ultimo: int
     peso_totale_kg: float
     non_censiti: list[SkuNonCensito]
+    quantita_frazionarie: list[QuantitaFrazionaria] = []
 
 
 @router.post("/cartonizzazioni", response_model=RisultatoCartonizzazione)

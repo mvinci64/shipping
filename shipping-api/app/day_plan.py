@@ -97,6 +97,26 @@ def _draw_quadrant(c, x0, y0, w, h, mm, ordine: dict, kit_senza_distinta: set[st
             c.drawString(x + 2 * mm, y, f"{nc['qta']:g}× {nc['sku']}")
             y -= 3.5 * mm
 
+    # Quantità con la virgola: la frazione è troncata e NON è nel peso. Qui
+    # si stampa perché il reparto è l'unico che può vedere la merce vera e
+    # dire "sono tre etti, non uno": senza avviso il collo parte più pesante
+    # del dichiarato e lo scopre la bilancia di DHL.
+    if result.get("quantita_frazionarie"):
+        y -= 1.5 * mm
+        c.setFont("Helvetica-Bold", 7.5)
+        c.drawString(x, y, "QUANTITÀ NON INTERA — la frazione non è nel peso:")
+        y -= 3.5 * mm
+        c.setFont("Helvetica-Bold", 7.5)
+        for fr in result["quantita_frazionarie"]:
+            if not riga_disponibile(3.5):
+                break
+            c.drawString(
+                x + 2 * mm,
+                y,
+                f"{fr['sku']}: ordinati {fr['qta']:g}, imballati {fr['pezzi_considerati']} — verificare",
+            )
+            y -= 3.5 * mm
+
     c.setFont("Helvetica-Bold", 9)
     c.drawString(x, y0 + (MARGIN_MM + 4) * mm, f"Totale: {result['peso_totale_kg']:.2f} kg — {n_tot} scatoloni")
     c.setFont("Helvetica-Oblique", 6)
