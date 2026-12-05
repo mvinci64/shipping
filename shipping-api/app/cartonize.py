@@ -88,6 +88,11 @@ GRAMMATURA_G = {
     # spedizione: il collo ne risultava più leggero di 2,3 kg.
     "SCATC20V08": 160,
     "MSAL1KG": 1000, "CHMS1KG": 1000, "CANTS1KG": 1000, "GRM1KG": 1000,
+    # CANT1KG (Cantucci Siciliani Gluten Free da 1 kg): 1 kg netto, dato di
+    # miniMRP (base CANT200 × 5), censito su decisione dell'utente il
+    # 05/12/2026 — era attivo a portale e fuori censimento, con 6 righe di
+    # documento nel 2025 (LA SPESA SFUSA, WUNDERBAR).
+    "CANT1KG": 1000,
     # MPEL1KG (Pelata da 1Kg) e MSGU1000 (sgusciata/al Naturale da 1 kg):
     # altri due formati da 1kg, censiti 24/10/2026 — "i chili seguono le
     # scelte fatte per MSAL1KG" (utente), quindi anche la capacità collo.
@@ -298,6 +303,10 @@ PEZZI_PER_COLLO = {
     "CMEN1KG":   {"WP40": 2},
     "CHMS1KG":   {"WP50": 2, "WP40": 1},
     "CANTS1KG":  {"WP50": 2, "WP40": 1},
+    # CANT1KG: stessa capacità dei fratelli da 1 kg di prodotto da forno
+    # (CHMS1KG/CANTS1KG/GRM1KG), non quella della famiglia mandorle
+    # (MSAL1KG e compagnia stanno a 2 per WP40 e niente WP50).
+    "CANT1KG":   {"WP50": 2, "WP40": 1},
     "GRM1KG":    {"WP50": 2, "WP40": 1},
     # Pasta di mandorla singola (VP01/VP02/VP04/VP05/VP06/VP08/VP09/VP10):
     # capacità aggiornata dall'utente 19/10/2026 a 50 pz/WP40, 100 pz/WP50

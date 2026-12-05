@@ -226,3 +226,14 @@ def test_quantita_frazionaria_sopra_uno_segnala_la_parte_persa():
 def test_quantita_intere_non_producono_avvisi():
     r = cartonize_order([{"sku": "MSAL1KG", "qta": 2}, {"sku": "CHMS50", "qta": 24.0}])
     assert r["quantita_frazionarie"] == []
+
+
+def test_cantucci_da_un_chilo_censiti_come_i_fratelli():
+    """CANT1KG censito il 05/12/2026: 1 kg netto (dato miniMRP, base
+    CANT200 × 5) e capacità dei fratelli da forno da 1 kg, non quella della
+    famiglia mandorle."""
+    r = cartonize_order([{"sku": "CANT1KG", "qta": 2}])
+    assert r["non_censiti"] == []
+    atteso = cartonize_order([{"sku": "CANTS1KG", "qta": 2}])
+    assert [c["peso_g"] for c in r["scatoloni"]] == [c["peso_g"] for c in atteso["scatoloni"]]
+    assert [c["posti_usati"] for c in r["scatoloni"]] == [c["posti_usati"] for c in atteso["scatoloni"]]
