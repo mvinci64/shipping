@@ -148,3 +148,34 @@ def test_scatole_monogusto_spiritose_censite_come_la_assortita():
         assert result["n_scatoloni"] == atteso["n_scatoloni"], sku
         assert [c["peso_g"] for c in result["scatoloni"]] == \
                [c["peso_g"] for c in atteso["scatoloni"]], sku
+
+
+DODICI_MONOGUSTO = [
+    "VP08BUST_VP01", "VP08BUST_VP02", "VP08BUST_VP04", "VP08BUST_VP05",
+    "VP08BUST_VP08", "VP08BUST_VP14", "VP08BUST_VP24", "VP08BUST_VP45",
+    "VP08BUST_VP1245", "VP08BUST_VP910", "SCATR05A_VP01", "SCATRN05A_VP08",
+]
+
+
+def test_dodici_monogusto_censiti_prima_dell_attivazione():
+    """I dodici codici che il Portal sta per aprire agli agenti (05/12/2026):
+    censiti prima, non al primo ordine. Un ordine finto che li nomina tutti
+    non deve lasciare niente in non_censiti — è la prova a vuoto promessa al
+    Portal prima dell'apertura del catalogo."""
+    rows = [{"sku": sku, "qta": 12} for sku in DODICI_MONOGUSTO]
+    result = cartonize_order(rows)
+    assert result["non_censiti"] == []
+    assert result["n_scatoloni"] > 0
+
+
+def test_monogusto_hanno_la_capacita_della_propria_famiglia():
+    """Ogni variante pesa e si impila come il codice base: il gusto non
+    cambia né la busta né la scatola."""
+    for sku in DODICI_MONOGUSTO:
+        base = "VP08BUST" if sku.startswith("VP08BUST") else sku.split("_")[0]
+        variante = cartonize_order([{"sku": sku, "qta": 12}])
+        atteso = cartonize_order([{"sku": base, "qta": 12}])
+        assert [c["peso_g"] for c in variante["scatoloni"]] == \
+               [c["peso_g"] for c in atteso["scatoloni"]], sku
+        assert [c["posti_usati"] for c in variante["scatoloni"]] == \
+               [c["posti_usati"] for c in atteso["scatoloni"]], sku

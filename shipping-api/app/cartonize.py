@@ -104,6 +104,18 @@ GRAMMATURA_G = {
     # L'Uva ORD-20261204-4759, 10 SCATR05A_VP10 che finivano in
     # non_censiti e sparivano dal peso della spedizione.
     "SCATR05A_VP09": 100, "SCATR05A_VP10": 100,
+    # I dodici codici monogusto che il Portal sta per aprire agli agenti
+    # (annunciati il 04-05/12/2026): dieci buste da 8 paste della famiglia
+    # VP08BUST e due scatole da 5 paste delle famiglie SCATR05A/SCATRN05A.
+    # Censiti PRIMA dell'attivazione, non al primo ordine: i due monogusto
+    # delle Spiritose erano stati annunciati e non censiti, e un ordine in
+    # partenza ci ha portato 1,36 kg fuori dal peso dichiarato a DHL
+    # (ORD-20261204-4759). Il gusto non cambia il peso della busta.
+    "VP08BUST_VP01": 160, "VP08BUST_VP02": 160, "VP08BUST_VP04": 160,
+    "VP08BUST_VP05": 160, "VP08BUST_VP08": 160, "VP08BUST_VP14": 160,
+    "VP08BUST_VP24": 160, "VP08BUST_VP45": 160, "VP08BUST_VP1245": 160,
+    "VP08BUST_VP910": 160,
+    "SCATR05A_VP01": 100, "SCATRN05A_VP08": 100,
     "SCATR10A": 200, "SCATRN10A": 200,
     "SCATRM05A": 100, "SCATRS05A": 100,
     "SCATM06M": 180,
@@ -219,6 +231,16 @@ PEZZI_PER_COLLO = {
     # è un'ECCEZIONE DI QUELL'ORDINE, registrata come collo misto manuale
     # (sql/colli_misti_manuali.sql), non una capacità nuova dello SKU.
     "VP08BUST":  {"WP50": 12, "WP40": 6},
+    "VP08BUST_VP01":   {"WP50": 12, "WP40": 6},
+    "VP08BUST_VP02":   {"WP50": 12, "WP40": 6},
+    "VP08BUST_VP04":   {"WP50": 12, "WP40": 6},
+    "VP08BUST_VP05":   {"WP50": 12, "WP40": 6},
+    "VP08BUST_VP08":   {"WP50": 12, "WP40": 6},
+    "VP08BUST_VP14":   {"WP50": 12, "WP40": 6},
+    "VP08BUST_VP24":   {"WP50": 12, "WP40": 6},
+    "VP08BUST_VP45":   {"WP50": 12, "WP40": 6},
+    "VP08BUST_VP1245": {"WP50": 12, "WP40": 6},
+    "VP08BUST_VP910":  {"WP50": 12, "WP40": 6},
     "BOXOV":     {"WP40": 6},
     "SCAT20V08": {"WP40": 6},
     "SCATC20V08": {"WP40": 6},
@@ -232,6 +254,10 @@ PEZZI_PER_COLLO = {
     "SCATR05A":  {"WP40": 6},
     "SCATR05A_VP09": {"WP40": 6},
     "SCATR05A_VP10": {"WP40": 6},
+    # Monogusto in attesa di attivazione a portale: stessa capacità della
+    # famiglia di cui sono varianti (vedi GRAMMATURA_G qui sopra).
+    "SCATR05A_VP01": {"WP40": 6},
+    "SCATRN05A_VP08": {"WP40": 6},
     "SCATR10A":  {"WP40": 6},
     "SCATRN05A": {"WP40": 6},
     "SCATRN10A": {"WP40": 6},
