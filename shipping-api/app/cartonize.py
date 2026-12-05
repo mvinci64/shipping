@@ -96,6 +96,14 @@ GRAMMATURA_G = {
     # restano pesate a parte solo le scatole da 6 di quelle due ricette,
     # che sono un'altra famiglia di prodotto (SCATM06*, qui sotto).
     "SCATR05A": 100, "SCATRN05A": 100,
+    # SCATR05A_VP09 (Spiritosa al Rhum) e SCATR05A_VP10 (Spiritosa ad
+    # Amarena e Maraschino): stessa scatola da 5 paste di SCATR05A, cambia
+    # solo il gusto (monogusto invece che assortita) — quindi stesso peso e
+    # stessa capacità collo, come SCATC20V08 verso SCAT20V08. Censite il
+    # 05/12/2026 perché il primo ordine reale le aveva già: Le Volpi e
+    # L'Uva ORD-20261204-4759, 10 SCATR05A_VP10 che finivano in
+    # non_censiti e sparivano dal peso della spedizione.
+    "SCATR05A_VP09": 100, "SCATR05A_VP10": 100,
     "SCATR10A": 200, "SCATRN10A": 200,
     "SCATRM05A": 100, "SCATRS05A": 100,
     "SCATM06M": 180,
@@ -222,6 +230,8 @@ PEZZI_PER_COLLO = {
     # etichette — caso reale ENOTECA INCONTRI DIVINI (STAMERRA),
     # IMPORT-DMLAB-20260713-01, con 12 SCATRN05A e 12 SCATRN10A.
     "SCATR05A":  {"WP40": 6},
+    "SCATR05A_VP09": {"WP40": 6},
+    "SCATR05A_VP10": {"WP40": 6},
     "SCATR10A":  {"WP40": 6},
     "SCATRN05A": {"WP40": 6},
     "SCATRN10A": {"WP40": 6},

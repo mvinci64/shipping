@@ -74,3 +74,49 @@ def test_importo_forzato_resta_incompatibile_con_la_tassativa():
     with pytest.raises(HTTPException) as exc:
         _vieta_tassativa_con_contrassegno("1", 555.50)
     assert exc.value.status_code == 422
+
+
+# ---------------------------------------------------------------------------
+# Avviso "contrassegno senza riga spese di trasporto" (05/12/2026)
+# Caso reale BARRA DANILO ORD-20261008-8964: ordine 117,48 € senza riga
+# trasporto, fattura 129,68 € con SP al 22% -> 12,20 € non incassati da DHL.
+# ---------------------------------------------------------------------------
+from app.routers.spedizioni import _avvisi_bozza
+
+
+def _ordine(numero, *skus):
+    return {"order_number": numero, "righe": [{"sku": s, "qta": 1} for s in skus]}
+
+
+def test_contrassegno_senza_riga_spese_avvisa():
+    avvisi = _avvisi_bozza([_ordine("ORD-1", "TCAP075", "TCAP200SC")], 117.48)
+    assert len(avvisi) == 1
+    assert "117.48" in avvisi[0] and "SP" in avvisi[0]
+
+
+def test_contrassegno_con_riga_spese_non_avvisa():
+    assert _avvisi_bozza([_ordine("ORD-1", "TCAP075", "SP")], 117.48) == []
+
+
+def test_anche_spex_conta_come_riga_spese():
+    assert _avvisi_bozza([_ordine("ORD-1", "MCIOC1KG", "SPEX")], 300.0) == []
+
+
+def test_ordine_anticipato_non_avvisa_mai():
+    # senza contrassegno non c'è niente da incassare: l'avviso sarebbe rumore
+    assert _avvisi_bozza([_ordine("ORD-1", "TCAP075")], None) == []
+
+
+def test_consolidata_basta_la_riga_spese_su_un_ordine():
+    ordini = [_ordine("ORD-1", "TCAP075"), _ordine("ORD-2", "SP")]
+    assert _avvisi_bozza(ordini, 500.0) == []
+
+
+def test_consolidata_senza_riga_spese_nomina_tutti_gli_ordini():
+    ordini = [_ordine("ORD-1", "TCAP075"), _ordine("ORD-2", "GRM100")]
+    avvisi = _avvisi_bozza(ordini, 500.0)
+    assert "ORD-1, ORD-2" in avvisi[0]
+
+
+def test_sku_spese_riconosciuto_anche_minuscolo_o_con_spazi():
+    assert _avvisi_bozza([_ordine("ORD-1", " sp ")], 117.48) == []

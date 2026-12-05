@@ -38,6 +38,10 @@ class SpedizioneResponse(BaseModel):
     confermata_at: str | None
     ritirata_at: str | None
     contrassegno_eur: float | None = None
+    # Segnalazioni per chi guarda la bozza prima di confermare: non
+    # bloccano niente, valorizzate solo alla creazione (vedi
+    # _avvisi_bozza). Vuote nel caso normale.
+    avvisi: list[str] = []
 
 # customers.country nel DB del Portal è incoerente: alcuni clienti hanno il
 # nome esteso ("Italia", 109 su 166 attivi), altri già il codice ISO2 ("IT",
@@ -200,6 +204,43 @@ def _vieta_tassativa_con_contrassegno(product_code: str | None, contrassegno_eur
                 "standard N, oppure tassativa senza contrassegno."
             ),
         )
+
+
+# Codici EasyFatt del contributo spese di spedizione: `SP` è quello in uso
+# (10,00 € di norma, ma l'importo varia fino a 305,00 €), `SPEX` è un
+# secondo codice visto su tre fatture del 2025 (Nobili Egoisti).
+SKU_SPESE_TRASPORTO = ("SP", "SPEX")
+
+
+def _avvisi_bozza(ordini: list[dict], contrassegno_eur: float | None) -> list[str]:
+    """Segnalazioni da mostrare a chi guarda la bozza, senza bloccare.
+
+    Contrassegno senza riga spese di trasporto: il contributo spese nasce
+    spesso in fattura invece che nell'ordine, e il corriere incassa il
+    totale dell'ORDINE. Caso reale BARRA DANILO (ORD-20261008-8964,
+    12/10/2026): ordine 117,48 € senza riga trasporto, fattura 129,68 €
+    con `SP` 10,00 al 22% — 12,20 € che DHL non ha incassato e che non si
+    recuperano a spedizione ritirata. `SP` è ordinabile a portale (attivo,
+    10,00 €, categoria VARIE) e l'import agente lo genera con
+    `--transport=N`: quando la riga c'è, grand_total la comprende e il
+    contrassegno torna da solo.
+
+    Avviso e non blocco di proposito: un ordine può legittimamente non
+    avere spese di trasporto, e un blocco produrrebbe righe `SP` a zero
+    messe solo per far passare il controllo."""
+    if contrassegno_eur is None:
+        return []
+    for ordine in ordini:
+        for riga in ordine["righe"]:
+            if riga["sku"].strip().upper() in SKU_SPESE_TRASPORTO:
+                return []
+    numeri = ", ".join(o["order_number"] for o in ordini)
+    return [
+        f"Contrassegno di {contrassegno_eur:.2f} € su un ordine senza riga spese di trasporto "
+        f"({numeri}): se in fattura compare il contributo spese (codice SP), il corriere incasserà "
+        "meno del fatturato. Controllare la fattura prima di confermare, e in caso usare "
+        "contrassegno_eur per forzare l'importo giusto."
+    ]
 
 
 def _pesi_scatoloni_kg(order_number: str, ordine: dict) -> list[float]:
@@ -528,7 +569,12 @@ def crea_bozza_spedizione(
         ordini_aggregati=aggregati, colli_dichiarati=dichiarati,
         contrassegno_forzato_eur=contrassegno_eur,
     )
-    return SpedizioneResponse(**bozza, contrassegno_eur=contrassegno)
+    ordini_bozza = [ordine, *(db.fetch_order(n) for n in aggregati)]
+    return SpedizioneResponse(
+        **bozza,
+        contrassegno_eur=contrassegno,
+        avvisi=_avvisi_bozza([o for o in ordini_bozza if o], contrassegno),
+    )
 
 
 @router.post("/spedizioni/ritiro-a-mano/{order_number}", response_model=SpedizioneResponse)

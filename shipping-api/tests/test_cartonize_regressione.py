@@ -133,3 +133,18 @@ def test_scatola_paste_classiche_censita_come_quella_assortita():
     assert [(e["formato"], e["pezzi"]) for e in collo["contenuto"]] == [("WP40", 6), ("WP40", 6)]
     # stesso peso che farebbero 12 SCAT20V08: 6*(160+6)+150 = 1146 g per WP40
     assert collo["peso_g"] == cartonize_order([{"sku": "SCAT20V08", "qta": 12}])["scatoloni"][0]["peso_g"]
+
+
+def test_scatole_monogusto_spiritose_censite_come_la_assortita():
+    """Le Volpi e L'Uva (ORD-20261204-4759, 05/12/2026): SCATR05A_VP09 e
+    SCATR05A_VP10 sono la stessa scatola da 5 paste di SCATR05A, cambia solo
+    il gusto. Erano fuori censimento e le 10 scatole dell'ordine finivano in
+    non_censiti, col loro peso fuori dalla spedizione DHL."""
+    for sku in ("SCATR05A_VP09", "SCATR05A_VP10"):
+        result = cartonize_order([{"sku": sku, "qta": 10}])
+        assert result["non_censiti"] == [], sku
+        # 10 scatole = due WP40 (6 + 4), stesso peso di 10 SCATR05A
+        atteso = cartonize_order([{"sku": "SCATR05A", "qta": 10}])
+        assert result["n_scatoloni"] == atteso["n_scatoloni"], sku
+        assert [c["peso_g"] for c in result["scatoloni"]] == \
+               [c["peso_g"] for c in atteso["scatoloni"]], sku
