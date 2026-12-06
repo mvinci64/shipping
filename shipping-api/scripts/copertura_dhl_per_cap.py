@@ -12,7 +12,15 @@ Interroga /rates una volta per CAP distinto dei clienti attivi, con un collo
 campione, e scrive un CSV: cap, citta, provincia, quali prodotti a orario
 esistono, prezzo dello standard. Sola lettura, nessuna spedizione creata.
 
+Con --per-cliente scrive una riga per CLIENTE invece che per CAP (codice e
+ragione sociale in testa), interrogando comunque /rates una volta sola per CAP:
+e' il formato che serve per incrociare la copertura con i volumi per cliente —
+"quanti ordini e quanto valore stanno su CAP senza servizio a orario" e' il
+numero che decide una promessa commerciale, la copertura in astratto no
+(richiesta del Portal, 06/12/2026).
+
 Uso:  python scripts/copertura_dhl_per_cap.py -o tmp_out/copertura_dhl.csv
+      python scripts/copertura_dhl_per_cap.py --per-cliente -o tmp_out/copertura_dhl_clienti.csv
 """
 import argparse
 import csv
@@ -33,6 +41,8 @@ PRODOTTI_A_ORARIO = {"I": "9:00", "O": "10:30", "1": "12:00"}
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("-o", "--output", required=True, help="file CSV da scrivere")
+    ap.add_argument("--per-cliente", action="store_true",
+                    help="una riga per cliente (codice + ragione sociale) invece che per CAP")
     args = ap.parse_args()
 
     with db.get_connection() as conn:
@@ -76,6 +86,29 @@ def main() -> None:
         if i % 20 == 0:
             print(f"  ...{i}/{len(destinazioni)}", flush=True)
 
+    if args.per_cliente:
+        with db.get_connection() as conn:
+            clienti = conn.execute(
+                """
+                SELECT c.code, c.company_name, c.cap, c.city, c.province
+                FROM viscotta.customers c
+                WHERE c.is_active AND c.cap IS NOT NULL AND c.cap <> '' AND c.province IS NOT NULL
+                ORDER BY c.company_name
+                """
+            ).fetchall()
+        per_cap = {r["cap"]: r for r in righe}
+        righe = [
+            {
+                "codice_cliente": code, "cliente": nome, "cap": cap, "citta": citta, "provincia": prov,
+                "servizi_a_orario": (per_cap.get(cap) or {}).get("servizi_a_orario", ""),
+                "tassativa_1200": (per_cap.get(cap) or {}).get("tassativa_1200", "?"),
+                "prezzo_standard_10kg": (per_cap.get(cap) or {}).get("prezzo_standard_10kg"),
+                "prezzo_tassativa_10kg": (per_cap.get(cap) or {}).get("prezzo_tassativa_10kg"),
+                "errore": (per_cap.get(cap) or {}).get("errore", ""),
+            }
+            for code, nome, cap, citta, prov in clienti
+        ]
+
     with open(args.output, "w", newline="", encoding="utf-8") as f:
         w = csv.DictWriter(f, fieldnames=list(righe[0].keys()), delimiter=";")
         w.writeheader()
@@ -90,7 +123,9 @@ def main() -> None:
         print("\nCAP senza nessun servizio a orario:")
         for r in righe:
             if r["tassativa_1200"] == "no":
-                print(f"   {r['cap']} {r['citta']} ({r['provincia']}) · {r['clienti']} clienti")
+                coda = (f"· {r['clienti']} clienti" if "clienti" in r
+                        else f"· {r['cliente']} ({r['codice_cliente']})")
+                print(f"   {r['cap']} {r['citta']} ({r['provincia']}) {coda}")
 
 
 if __name__ == "__main__":
