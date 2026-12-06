@@ -373,6 +373,15 @@ export interface paths {
          *     due ordini separati, 21/10/2026. order_number fa da capofila; pesi e
          *     contrassegno della bozza sono quelli di tutti gli ordini insieme.
          *     Vedi _valida_consolidamento per i controlli applicati.
+         *
+         *     product_code: forza un prodotto DHL. Senza, il prodotto lo scegle la
+         *     regola del titolare (28/11/2026): **contrassegno -> standard "N"**,
+         *     **anticipato -> tassativa 12:00 ("1") dove il CAP la serve**, perché
+         *     la consegna entro mezzogiorno è il "premio" per chi paga in anticipo e
+         *     perché DHL non offre il contrassegno sul prodotto della tassativa. Il prodotto va deciso ALLA CREAZIONE: una volta emesso
+         *     l'AWB non si cambia più né via API né dal portale — serve l'intervento
+         *     del referente DHL (indicazione DHL del 26/11/2026). Vedi
+         *     _scegli_prodotto per i codici validi per destinazione.
          */
         post: operations["crea_bozza_spedizione_spedizioni_post"];
         delete?: never;
@@ -848,6 +857,19 @@ export interface components {
             /** N Colli */
             n_colli: number;
         };
+        /**
+         * QuantitaFrazionaria
+         * @description Riga d'ordine con quantità non intera: la frazione è stata troncata,
+         *     quindi NON è imballata né pesata — vedi cartonize.cartonize_order.
+         */
+        QuantitaFrazionaria: {
+            /** Sku */
+            sku: string;
+            /** Qta */
+            qta: number;
+            /** Pezzi Considerati */
+            pezzi_considerati: number;
+        };
         /** RichiestaCartonizzazione */
         RichiestaCartonizzazione: {
             /** Order Number */
@@ -938,10 +960,21 @@ export interface components {
             stato_dhl: string | null;
             /** Consegna Stimata */
             consegna_stimata: string | null;
+            /** Peso Dichiarato Kg */
+            peso_dichiarato_kg?: number | null;
+            /** Peso Rilevato Kg */
+            peso_rilevato_kg?: number | null;
+            /** Scarto Peso Kg */
+            scarto_peso_kg?: number | null;
             /** Eventi */
             eventi: components["schemas"]["EventoTracking"][];
             /** Errore */
             errore: string | null;
+            /**
+             * Tracking Non Disponibile
+             * @default false
+             */
+            tracking_non_disponibile: boolean;
         };
         /** RisultatoCartonizzazione */
         RisultatoCartonizzazione: {
@@ -957,6 +990,11 @@ export interface components {
             peso_totale_kg: number;
             /** Non Censiti */
             non_censiti: components["schemas"]["SkuNonCensito"][];
+            /**
+             * Quantita Frazionarie
+             * @default []
+             */
+            quantita_frazionarie: components["schemas"]["QuantitaFrazionaria"][];
         };
         /** ScansioneCollo */
         ScansioneCollo: {
@@ -1026,6 +1064,8 @@ export interface components {
             dispatch_confirmation_number: string | null;
             /** Errore */
             errore: string | null;
+            /** Contrassegno Forzato Eur */
+            contrassegno_forzato_eur?: number | null;
             /** Creata At */
             creata_at: string;
             /** Confermata At */
@@ -1034,6 +1074,11 @@ export interface components {
             ritirata_at: string | null;
             /** Contrassegno Eur */
             contrassegno_eur?: number | null;
+            /**
+             * Avvisi
+             * @default []
+             */
+            avvisi: string[];
         };
         /** StatoColli */
         StatoColli: {
@@ -1627,6 +1672,8 @@ export interface operations {
         parameters: {
             query: {
                 order_number: string;
+                product_code?: string | null;
+                contrassegno_eur?: number | null;
             };
             header?: never;
             path?: never;

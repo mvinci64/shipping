@@ -381,3 +381,51 @@ def test_traccia_spedizione_senza_peso_rilevato_non_esplode(monkeypatch):
     t = dhl.traccia_spedizione("0000000000")
     assert t == {"stato": "Nessun evento", "data_evento": None, "consegna_stimata": None,
                  "peso_rilevato_kg": None, "pezzi_rilevati": None, "eventi": []}
+
+
+# ---------------------------------------------------------------------------
+# Tracking non più disponibile vs errore vero (06/12/2026)
+# PRANDINI ORD-20260721-4387: i due AWB del 04/09 — i primi emessi in assoluto —
+# sono gli unici 2 su 121 che DHL non conosce più. La merce è partita, quindi la
+# lista non deve mostrare un errore rosso su una riga dove non c'è niente da fare.
+# ---------------------------------------------------------------------------
+
+def _riga_tracking_con(monkeypatch, errore_dhl):
+    from app import db as db_mod, dhl as dhl_mod
+    from app.routers import spedizioni as S
+
+    monkeypatch.setattr(db_mod, "fetch_spedizioni_tracciabili", lambda da, a: [{
+        "order_number": "ORD-20260721-4387", "cliente": "PRANDINI",
+        "stato": "ritirata", "shipment_tracking_number": "3339690045",
+        "dispatch_confirmation_number": "PRG260907043261",
+        "tracking_url": "https://x", "data_consegna": "2026-11-16",
+        "pesi_scatoloni_kg": [7.87],
+    }])
+
+    def traccia(_awb):
+        raise errore_dhl
+    monkeypatch.setattr(dhl_mod, "traccia_spedizione", traccia)
+    return S.tracking_spedizioni()[0]
+
+
+def test_404_no_data_found_non_e_un_errore_da_mostrare(monkeypatch):
+    from app import dhl as dhl_mod
+    riga = _riga_tracking_con(monkeypatch, dhl_mod.DHLAPIError(404, {"detail": "No data found"}))
+    assert riga.tracking_non_disponibile is True
+    # l'errore resta leggibile (tooltip), ma la UI non lo colora di rosso
+    assert riga.errore is not None
+    assert riga.stato_dhl is None
+
+
+def test_altri_errori_dhl_restano_errori(monkeypatch):
+    from app import dhl as dhl_mod
+    riga = _riga_tracking_con(monkeypatch, dhl_mod.DHLAPIError(500, {"detail": "boom"}))
+    assert riga.tracking_non_disponibile is False
+    assert riga.errore is not None
+
+
+def test_credenziali_mancanti_non_e_tracking_non_disponibile(monkeypatch):
+    from app import dhl as dhl_mod
+    riga = _riga_tracking_con(monkeypatch, dhl_mod.DHLConfigError("credenziali assenti"))
+    assert riga.tracking_non_disponibile is False
+    assert riga.errore is not None

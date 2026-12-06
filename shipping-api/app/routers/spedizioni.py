@@ -792,6 +792,14 @@ class RigaTracking(BaseModel):
     scarto_peso_kg: float | None = None
     eventi: list[EventoTracking]
     errore: str | None
+    # True quando DHL risponde 404 "No data found": il tracking di quella
+    # spedizione non esiste più (o non è mai esistito) e non esisterà
+    # domani. Non è un errore da guardare: è un fatto da scrivere, e chi
+    # legge la lista non deve fare niente. Caso reale PRANDINI
+    # (ORD-20260721-4387): i due AWB del 04/09/2026 — i primi due che
+    # abbiamo mai emesso — sono gli unici 2 su 121 che DHL non conosce,
+    # mentre quello del 10/09 si traccia ancora. La merce è partita.
+    tracking_non_disponibile: bool = False
 
 
 @router.get("/spedizioni/tracking", response_model=list[RigaTracking])
@@ -819,8 +827,12 @@ def tracking_spedizioni(
                 tracking["stato"], tracking["consegna_stimata"], tracking["eventi"], None,
             )
             peso_rilevato = tracking["peso_rilevato_kg"]
+            non_disponibile = False
         except (dhl.DHLConfigError, dhl.DHLAPIError) as exc:
             stato_dhl, consegna_stimata, eventi, errore = None, None, [], str(exc)
+            # 404 = DHL non ha (più) quella spedizione: nessuna azione
+            # possibile, quindi non va mostrato come errore rosso.
+            non_disponibile = isinstance(exc, dhl.DHLAPIError) and exc.status_code == 404
         dichiarato = round(sum(float(p) for p in s["pesi_scatoloni_kg"]), 3) if s.get("pesi_scatoloni_kg") else None
         righe.append(RigaTracking(
             order_number=s["order_number"], cliente=s["cliente"], data_consegna=s["data_consegna"],
@@ -830,7 +842,7 @@ def tracking_spedizioni(
             peso_dichiarato_kg=dichiarato, peso_rilevato_kg=peso_rilevato,
             scarto_peso_kg=(round(peso_rilevato - dichiarato, 3)
                             if peso_rilevato is not None and dichiarato is not None else None),
-            eventi=eventi, errore=errore,
+            eventi=eventi, errore=errore, tracking_non_disponibile=non_disponibile,
         ))
     return righe
 

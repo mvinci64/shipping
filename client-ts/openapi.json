@@ -714,7 +714,7 @@
     "/spedizioni": {
       "post": {
         "summary": "Crea Bozza Spedizione",
-        "description": "Crea la bozza (stato 'bozza'): quota via /rates e salva su DB.\nNessuna chiamata DHL con effetto reale — solo /rates, come /valida.\n\nordini_aggregati: altri ordini dello STESSO cliente e con la STESSA\ndata di consegna da spedire in un'unica spedizione DHL (un collo\nfisico, un'etichetta, un ritiro) — caso reale STREGATE TEA SHOP con\ndue ordini separati, 21/10/2026. order_number fa da capofila; pesi e\ncontrassegno della bozza sono quelli di tutti gli ordini insieme.\nVedi _valida_consolidamento per i controlli applicati.",
+        "description": "Crea la bozza (stato 'bozza'): quota via /rates e salva su DB.\nNessuna chiamata DHL con effetto reale — solo /rates, come /valida.\n\nordini_aggregati: altri ordini dello STESSO cliente e con la STESSA\ndata di consegna da spedire in un'unica spedizione DHL (un collo\nfisico, un'etichetta, un ritiro) — caso reale STREGATE TEA SHOP con\ndue ordini separati, 21/10/2026. order_number fa da capofila; pesi e\ncontrassegno della bozza sono quelli di tutti gli ordini insieme.\nVedi _valida_consolidamento per i controlli applicati.\n\nproduct_code: forza un prodotto DHL. Senza, il prodotto lo scegle la\nregola del titolare (28/11/2026): **contrassegno -> standard \"N\"**,\n**anticipato -> tassativa 12:00 (\"1\") dove il CAP la serve**, perché\nla consegna entro mezzogiorno è il \"premio\" per chi paga in anticipo e\nperché DHL non offre il contrassegno sul prodotto della tassativa. Il prodotto va deciso ALLA CREAZIONE: una volta emesso\nl'AWB non si cambia più né via API né dal portale — serve l'intervento\ndel referente DHL (indicazione DHL del 26/11/2026). Vedi\n_scegli_prodotto per i codici validi per destinazione.",
         "operationId": "crea_bozza_spedizione_spedizioni_post",
         "parameters": [
           {
@@ -724,6 +724,38 @@
             "schema": {
               "type": "string",
               "title": "Order Number"
+            }
+          },
+          {
+            "name": "product_code",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Product Code"
+            }
+          },
+          {
+            "name": "contrassegno_eur",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Contrassegno Eur"
             }
           }
         ],
@@ -1797,6 +1829,30 @@
         ],
         "title": "OrdineConsolidabile"
       },
+      "QuantitaFrazionaria": {
+        "properties": {
+          "sku": {
+            "type": "string",
+            "title": "Sku"
+          },
+          "qta": {
+            "type": "number",
+            "title": "Qta"
+          },
+          "pezzi_considerati": {
+            "type": "integer",
+            "title": "Pezzi Considerati"
+          }
+        },
+        "type": "object",
+        "required": [
+          "sku",
+          "qta",
+          "pezzi_considerati"
+        ],
+        "title": "QuantitaFrazionaria",
+        "description": "Riga d'ordine con quantità non intera: la frazione è stata troncata,\nquindi NON è imballata né pesata — vedi cartonize.cartonize_order."
+      },
       "RichiestaCartonizzazione": {
         "properties": {
           "order_number": {
@@ -2093,6 +2149,39 @@
             ],
             "title": "Consegna Stimata"
           },
+          "peso_dichiarato_kg": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Peso Dichiarato Kg"
+          },
+          "peso_rilevato_kg": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Peso Rilevato Kg"
+          },
+          "scarto_peso_kg": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Scarto Peso Kg"
+          },
           "eventi": {
             "items": {
               "$ref": "#/components/schemas/EventoTracking"
@@ -2110,6 +2199,11 @@
               }
             ],
             "title": "Errore"
+          },
+          "tracking_non_disponibile": {
+            "type": "boolean",
+            "title": "Tracking Non Disponibile",
+            "default": false
           }
         },
         "type": "object",
@@ -2159,6 +2253,14 @@
             },
             "type": "array",
             "title": "Non Censiti"
+          },
+          "quantita_frazionarie": {
+            "items": {
+              "$ref": "#/components/schemas/QuantitaFrazionaria"
+            },
+            "type": "array",
+            "title": "Quantita Frazionarie",
+            "default": []
           }
         },
         "type": "object",
@@ -2409,6 +2511,17 @@
             ],
             "title": "Errore"
           },
+          "contrassegno_forzato_eur": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Contrassegno Forzato Eur"
+          },
           "creata_at": {
             "type": "string",
             "title": "Creata At"
@@ -2445,6 +2558,14 @@
               }
             ],
             "title": "Contrassegno Eur"
+          },
+          "avvisi": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Avvisi",
+            "default": []
           }
         },
         "type": "object",

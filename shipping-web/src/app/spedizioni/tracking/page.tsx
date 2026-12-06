@@ -140,7 +140,13 @@ export default async function TrackingSpedizioni({
                       {riga.dispatch_confirmation_number ?? "—"}
                     </td>
                     <td className="px-4 py-2 text-zinc-900 dark:text-zinc-100">
-                      {riga.errore ? (
+                      {riga.tracking_non_disponibile ? (
+                        /* DHL non ha (piu') questa spedizione: niente da fare,
+                           quindi niente rosso — vedi RigaTracking.tracking_non_disponibile */
+                        <span className="text-zinc-500 dark:text-zinc-400" title={riga.errore ?? undefined}>
+                          tracking non più disponibile
+                        </span>
+                      ) : riga.errore ? (
                         <span className="text-red-700 dark:text-red-400" title={riga.errore}>
                           Errore tracking
                         </span>
