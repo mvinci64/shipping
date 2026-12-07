@@ -81,8 +81,46 @@ esistenti sono la rete di sicurezza, e `product_code` va astratto in un concetto
 
 ## 3. Dove BRT è diverso: le domande per il commerciale
 
-**Quello che si ricava da client di terze parti pubblici** (06/12/2026 — da far confermare, non è
-documentazione BRT):
+## AGGIORNAMENTO 07/12/2026 — abbiamo la documentazione ufficiale
+
+BRT ha risposto in un giorno. **Chiara Scaravilli** (Inside Sales): il nostro codice cliente **0330870**
+è attivo e apre **un secondo codice per la bollettazione** API, coinvolgendo il CED. **Michele Seminara**
+(IT Area Senior Specialist, Area Sicilia Est) ha mandato il link alla documentazione — scaricata da
+`https://www.brt.it/wp-content/uploads/sites/275/2026/09/BrtRestApi-IT.zip`, è l'help ufficiale
+dell'API Shipment + Tracking — e ha fatto **una sola domanda**: Auto Conferma o Conferma Esplicita.
+
+**Fatti dalla documentazione ufficiale (non più da client di terze parti):**
+
+- **base URL `https://api.brt.it/rest/v1/`** — confermato
+- `POST /shipments/shipment` crea (soluzione **Disk B**): calcola l'instradamento, crea la spedizione e
+  stampa l'etichetta segnacolli nel formato richiesto (opzionale)
+- `PUT /shipments/shipment` **conferma** — solo per chi lavora in Conferma Esplicita; se la chiama un
+  cliente in AutoConferma risponde `executionCode -101`
+- `PUT /shipments/delete` cancella **fino a quando la spedizione viene presa in gestione dalla filiale**,
+  e questo **vale in entrambe le modalità**
+- `PUT /shipments/routing`, `GET /tracking/parcelID/{parcelID}`
+- etichetta: `stream` in **Base64** (ANSI, da decodificare prima di stampare) e `streamDigitalLabel`
+  (2DCode PNG); per ogni collo si ricevono `parcelID` (barcode BRT, code128, 18 caratteri),
+  `trackingByParcelID` (15) e `parcelNumberGeoPost`
+- campi obbligatori del `createData`: **`departureDepot`** (linea di partenza, comunicata da BRT),
+  **`senderCustomerCode`**, `network` (vuoto = standard BRT)
+- **la modalità (auto/esplicita) è un accordo per CODICE CLIENTE**, vale per tutto il traffico e **non si
+  può cambiare per singola spedizione**
+
+**Scelta: AUTO CONFERMA** (risposta inviata il 07/12). Il nostro dominio ha già la bozza: creiamo presso
+il corriere solo quando l'operatore conferma i colli chiusi, quindi la conferma umana c'è già a monte.
+Una seconda conferma serale non aggiungerebbe un controllo, aggiungerebbe un passaggio dimenticabile —
+e le spedizioni non confermate vengono **cancellate dopo 15 giorni**. La finestra di annullo non si
+perde: il `delete` funziona uguale nelle due modalità.
+
+**Resta da BRT**: `userID`/`password`, quale dei due codici cliente va nel payload (e se `0330870` resta
+valido allo sportello), se esiste un ambiente di collaudo separato da `api.brt.it`, conferma del
+`network` vuoto.
+
+---
+
+**Quello che si ricavava da client di terze parti pubblici** (06/12/2026 — ora superato dalla
+documentazione ufficiale, lo teniamo per confronto):
 
 - `POST /rest/v1/shipments/shipment` — crea la spedizione ("Disco B"), calcola l'instradamento e può
   restituire l'etichetta
