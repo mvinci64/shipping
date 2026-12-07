@@ -54,3 +54,40 @@ def test_destinazione_cap_dal_testo_solo_se_la_colonna_e_vuota():
     destinatario = {"indirizzo": "Via Rossi 1, 18035", "cap": None,
                     "citta": "Dolceacqua", "provincia": "IM"}
     assert _destinazione(destinatario) == ("18035", "Dolceacqua", "IM")
+
+
+# ---------------------------------------------------------------------------
+# Destinazione DICHIARATA (migration 016 del Portal, 07/12/2026)
+# GLI AMICI DEL GALLI ci ha dato torto due volte: il 28/11 l'anagrafica
+# (Turate), il 07/12 la realtà (Saronno) — con due consegne tentate a vuoto e
+# 443,52 € di contrassegno in mezzo. Quando la destinazione è dichiarata,
+# vince: non si guarda più né la sede né il testo libero.
+# ---------------------------------------------------------------------------
+from app.routers.spedizioni import _destinazione
+
+
+def test_destinazione_dichiarata_vince_sulla_sede():
+    dest = {
+        "indirizzo": "VIA IV NOVEMBRE 21", "cap": "22078", "citta": "TURATE", "provincia": "CO",
+        "shipping_cap": "21047", "shipping_city": "Saronno", "shipping_province": "VA",
+    }
+    assert _destinazione(dest) == ("21047", "Saronno", "VA")
+
+
+def test_senza_destinazione_dichiarata_resta_l_anagrafica():
+    dest = {
+        "indirizzo": "VIA IV NOVEMBRE 21", "cap": "22078", "citta": "TURATE", "provincia": "CO",
+        "shipping_cap": None, "shipping_city": None, "shipping_province": None,
+    }
+    assert _destinazione(dest) == ("22078", "TURATE", "CO")
+
+
+def test_destinazione_dichiarata_a_meta_non_vale():
+    """Solo il CAP, o solo la città, non è una destinazione: è un dato
+    incompleto, e una consegna si fa con tutti e due. Meglio l'anagrafica
+    completa che una dichiarazione a metà."""
+    dest = {
+        "indirizzo": "VIA IV NOVEMBRE 21", "cap": "22078", "citta": "TURATE", "provincia": "CO",
+        "shipping_cap": "21047", "shipping_city": None, "shipping_province": "VA",
+    }
+    assert _destinazione(dest) == ("22078", "TURATE", "CO")

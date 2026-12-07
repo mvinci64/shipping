@@ -89,12 +89,28 @@ def _destinazione(destinatario: dict) -> tuple[str, str, str]:
     TURATE**, cioè all'anagrafica, e il Saronno scritto nell'indirizzo è
     il dato vecchio.
 
-    Perché la rimuoviamo invece di invertirla: la differenza fra due
-    campi dice che uno dei due è sbagliato, non QUALE — e l'unico ordine
-    su cui l'avevamo tarata ci ha smentito. Quando una destinazione
-    davvero non è quella dell'anagrafica, è un dato da correggere alla
-    fonte o da registrare in modo esplicito (come l'insegna in
-    viscotta.destinatari_insegna), non da indovinare con un'euristica."""
+    Perché la rimuovemmo invece di invertirla: la differenza fra due campi
+    dice che uno dei due è sbagliato, non QUALE — e quando una destinazione
+    davvero non è quella dell'anagrafica, è un dato da **dichiarare**, non
+    da indovinare.
+
+    Dal 07/12/2026 il posto dove dichiararla esiste: `customers.shipping_cap`
+    / `shipping_city` / `shipping_province` (migration 016 del Portal).
+    Quando sono valorizzati **vincono sull'anagrafica** e non si guarda più
+    il testo libero. Dove sono NULL il comportamento resta quello di prima.
+
+    Il caso che ha chiuso la questione è proprio GLI AMICI DEL GALLI, e ci
+    ha dato torto due volte: il 28/11 l'utente aveva confermato Turate, il
+    07/12 ha dichiarato **Saronno (VA)** — e nel frattempo la spedizione
+    AWB 3027588550 (443,52 € in contrassegno) aveva collezionato due
+    tentativi di consegna falliti a Turate, "no response at Consignee
+    address". Non è un'euristica che mancava: era un dato che nessuno aveva
+    un posto per scrivere."""
+    dichiarata_cap = (destinatario.get("shipping_cap") or "").strip()
+    dichiarata_citta = (destinatario.get("shipping_city") or "").strip()
+    dichiarata_prov = (destinatario.get("shipping_province") or "").strip()
+    if dichiarata_cap and dichiarata_citta:
+        return (dichiarata_cap, dichiarata_citta, dichiarata_prov)
     return (
         _cap_destinatario(destinatario),
         (destinatario.get("citta") or "").strip(),

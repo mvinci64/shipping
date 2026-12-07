@@ -165,6 +165,7 @@ def fetch_destinatario(order_number: str) -> dict | None:
             SELECT c.company_name, COALESCE(NULLIF(c.shipping_address, ''), a.indirizzo) AS shipping_address,
                    c.city, c.province,
                    c.country, c.email, c.cap,
+                   c.shipping_cap, c.shipping_city, c.shipping_province,
                    COALESCE(NULLIF(c.phone, ''), a.tel, a.cell) AS telefono,
                    i.insegna
             FROM viscotta.orders o
@@ -177,7 +178,8 @@ def fetch_destinatario(order_number: str) -> dict | None:
         ).fetchone()
     if row is None:
         return None
-    nome, indirizzo, citta, provincia, paese, email, cap, telefono, insegna = row
+    (nome, indirizzo, citta, provincia, paese, email, cap,
+     shipping_cap, shipping_city, shipping_province, telefono, insegna) = row
     return {
         "nome": nome,
         "indirizzo": indirizzo,
@@ -188,6 +190,12 @@ def fetch_destinatario(order_number: str) -> dict | None:
         "cap": cap or None,
         "telefono": telefono,
         "insegna": insegna or None,
+        # Destinazione DICHIARATA (migration 016 del Portal): quando è
+        # valorizzata è quella autorevole e vince sulla sede — vedi
+        # _destinazione() in routers/spedizioni.py. NULL = non dichiarata.
+        "shipping_cap": shipping_cap or None,
+        "shipping_city": shipping_city or None,
+        "shipping_province": shipping_province or None,
     }
 
 
