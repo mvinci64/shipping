@@ -464,6 +464,33 @@ def assegna_riferimento_corriere(spedizione_id: str) -> int:
     return int(row[0])
 
 
+def salva_numeri_colli(spedizione_id: str, numeri: list[str]) -> None:
+    """Segnacolli per collo, nell'ordine dei pesi. Serve a BRT, che numera
+    il COLLO e non la spedizione: il parcelID a 18 cifre è il codice a
+    barre stampato sull'etichetta, ed è quello che l'autista confronta col
+    pacco quando firma il borderò. `shipment_tracking_number` per BRT
+    contiene invece il trackingByParcelID a 15 cifre, che è un altro
+    codice: metterlo sul borderò vorrebbe dire dare all'autista un numero
+    che sul pacco non c'è."""
+    if not numeri:
+        return
+    with get_connection() as conn:
+        conn.execute(
+            "UPDATE viscotta.spedizioni SET numeri_colli = %s WHERE id = %s",
+            (list(numeri), spedizione_id),
+        )
+        conn.commit()
+
+
+def fetch_numeri_colli(spedizione_id: str) -> list[str]:
+    with get_connection() as conn:
+        row = conn.execute(
+            "SELECT numeri_colli FROM viscotta.spedizioni WHERE id = %s",
+            (spedizione_id,),
+        ).fetchone()
+    return list(row[0] or []) if row else []
+
+
 def fetch_riferimento_corriere(spedizione_id: str) -> int | None:
     with get_connection() as conn:
         row = conn.execute(

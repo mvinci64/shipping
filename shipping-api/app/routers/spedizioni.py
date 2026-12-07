@@ -1026,6 +1026,9 @@ def conferma_spedizione(spedizione_id: str) -> SpedizioneResponse:
         tracking_url=emissione.tracking_url,
         etichetta_pdf=emissione.etichetta_pdf,
     )
+    # BRT numera il collo, non la spedizione: senza questi numeri il
+    # borderò darebbe all'autista un codice che sul pacco non è stampato.
+    db.salva_numeri_colli(spedizione_id, emissione.numeri_colli)
     # Si riporta l'importo REALMENTE inviato a DHL: finora la risposta della
     # conferma lo mostrava sempre vuoto (il modello non lo rileggeva), e su
     # VIANI il 22/11 è servita l'etichetta per sapere che il contrassegno

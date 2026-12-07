@@ -267,8 +267,9 @@ def test_crea_restituisce_segnacolli_e_un_pdf_per_collo(monkeypatch):
     assert len(emissione.numeri_colli) == 3
     assert emissione.tracking_number == "033033019530010"
     assert len(PdfReader(io.BytesIO(emissione.etichetta_pdf)).pages) == 3
-    # Un link inventato è peggio di nessun link.
-    assert emissione.tracking_url == ""
+    # L'URL non è dedotto da noi: è la forma del registro corrieri di
+    # Shopify, la stessa che vede il destinatario nella mail.
+    assert emissione.tracking_url.endswith(emissione.numeri_colli[0])
 
 
 def test_pickup_brt_non_prenota_nulla():
@@ -304,10 +305,11 @@ def test_spedizione_consolidata_mette_gli_ordini_in_nota():
 # -------------------------------------------------- foglio A4 da otto
 
 def _etichette(n: int) -> bytes:
-    from app.labels_brt import CASELLA_ALTEZZA, CASELLA_LARGHEZZA
+    """Pagine della misura vera che manda BRT: 105 x 74 mm."""
+    from app.labels_brt import MM
     scrittore = PdfWriter()
     for _ in range(n):
-        scrittore.add_blank_page(width=CASELLA_LARGHEZZA, height=CASELLA_ALTEZZA)
+        scrittore.add_blank_page(width=105 * MM, height=74 * MM)
     buffer = io.BytesIO()
     scrittore.write(buffer)
     return buffer.getvalue()
@@ -323,6 +325,22 @@ def test_foglio_a4_otto_caselle_per_pagina():
     larghezza = float(foglio.pages[0].mediabox.width) / labels_brt.MM
     altezza = float(foglio.pages[0].mediabox.height) / labels_brt.MM
     assert round(larghezza) == 210 and round(altezza) == 297
+
+
+def test_le_caselle_seguono_la_fustellatura_misurata():
+    """Il passo NON è 105x74 (la misura della pagina PDF) ma 99,65 x 68,1,
+    e il foglio ha un margine alto di 12,15 mm. Impaginare a 105x74
+    dall'angolo è l'errore che ha costretto il reparto alla GUI."""
+    from app import labels_brt
+
+    x0, y0 = labels_brt.origine_casella_mm(0)
+    x1, _ = labels_brt.origine_casella_mm(1)      # stessa riga, colonna 2
+    _, y2 = labels_brt.origine_casella_mm(2)      # riga 2, colonna 1
+
+    assert round(x1 - x0, 2) == round(labels_brt.PASSO_COLONNA_MM, 2)
+    assert 67.5 < y2 - y0 < 68.5
+    assert y0 > 9.0          # il foglio ha un margine: non si parte da zero
+    assert x0 > 5.0
 
 
 def test_foglio_a4_riprende_un_foglio_gia_usato():

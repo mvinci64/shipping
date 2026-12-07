@@ -28,6 +28,15 @@ from app import brt
 from app.corrieri.base import Corriere, CorriereError, Destinazione, Emissione, Tracciamento
 
 
+# Pagina pubblica di tracciabilità BRT. NON dedotta da noi: è la forma che
+# Shopify ha costruito da sola quando le abbiamo dichiarato company "BRT" e
+# il segnacollo, cioè viene dal registro corrieri di Shopify. È anche l'URL
+# che è partito nella mail alla cliente dell'ordine #1016, quindi è quello
+# che il destinatario vede davvero. Resta da confermare cliccandolo: la
+# pagina è in JavaScript e non si verifica da riga di comando.
+TRACKING_URL = "https://services.brt.it/it/tracking?OP=N&CD={parcel_id}"
+
+
 def _tradotto(exc: Exception) -> CorriereError:
     if isinstance(exc, brt.BRTAPIError):
         return CorriereError(str(exc), status_code=exc.status_code, payload=exc.payload)
@@ -161,11 +170,7 @@ class CorriereBRT(Corriere):
         return Emissione(
             tracking_number=etichette[0].get("trackingByParcelID") or etichette[0]["parcelID"],
             etichetta_pdf=_pdf_unico(etichette),
-            # Vuoto di proposito: l'URL pubblico di tracciabilità BRT non
-            # risulta da nessuna fonte che abbiamo verificato, e un link
-            # inventato è peggio di nessun link — con DHL ci siamo già
-            # presi `risposta["trackingUrl"]`, che era l'URL dell'API.
-            tracking_url="",
+            tracking_url=TRACKING_URL.format(parcel_id=etichette[0]["parcelID"]),
             numeri_colli=[e["parcelID"] for e in etichette if e.get("parcelID")],
         )
 
