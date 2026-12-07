@@ -5,6 +5,7 @@ sola con chi è stata fatta — e una spedizione vecchia continuerà a tracciars
 col suo corriere anche quando il default sarà cambiato. È il motivo per cui
 il registro prende il nome dalla riga e non da una costante.
 """
+from app.corrieri.adapter_brt import CorriereBRT
 from app.corrieri.adapter_dhl import CorriereDHL
 from app.corrieri.base import (
     Corriere,
@@ -19,6 +20,7 @@ CORRIERE_DEFAULT = "dhl"
 
 _REGISTRO: dict[str, Corriere] = {
     "dhl": CorriereDHL(),
+    "brt": CorriereBRT(),
 }
 
 
@@ -38,6 +40,7 @@ def per_nome(nome: str | None) -> Corriere:
 __all__ = [
     "CORRIERE_DEFAULT",
     "Corriere",
+    "CorriereBRT",
     "CorriereDHL",
     "CorriereError",
     "Destinazione",

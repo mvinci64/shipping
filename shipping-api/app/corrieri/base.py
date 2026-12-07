@@ -99,10 +99,28 @@ class Corriere:
         self, *, order_number: str, product_code: str, dest: Destinazione,
         pesi_kg: list[float], data_iso: str, contrassegno_eur: float | None,
         riferimenti_colli: list[list[str]] | None,
+        riferimento_numerico: int | None = None,
     ) -> Emissione:
         """EFFETTO REALE: crea la spedizione e restituisce numero ed
-        etichetta."""
+        etichetta.
+
+        `riferimento_numerico` è un numero NOSTRO, allocato e salvato prima
+        della chiamata. DHL non lo usa (lì la spedizione si ritrova con
+        l'AWB che DHL stessa assegna); per BRT è l'unica chiave con cui la
+        spedizione si ritrova e si CANCELLA, e senza di quella una
+        spedizione creata non sarebbe più annullabile."""
         raise NotImplementedError
+
+    def cancella(self, *, riferimento_numerico: int, order_number: str) -> None:
+        """EFFETTO REALE: annulla presso il corriere una spedizione già
+        creata.
+
+        Non tutti i corrieri possono: con DHL l'emissione dell'AWB è già
+        irreversibile e questo metodo alza. Con BRT si può, ma solo finché
+        la merce non è stata affidata all'autista — dopo, la filiale ha già
+        confermato la sera con il borderò. Il confine lo conosce la nostra
+        macchina a stati (`confermata` sì, `ritirata` no), non l'adapter."""
+        raise CorriereError(f"Il corriere {self.nome} non permette l'annullamento di una spedizione")
 
     def pickup(self, spedizioni: list[dict], data_iso: str) -> str | None:
         """EFFETTO REALE: prenota il ritiro per una o più spedizioni già

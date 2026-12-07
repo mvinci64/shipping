@@ -1,0 +1,192 @@
+"""Adapter BRT: traduce fra l'interfaccia comune e `app/brt.py`.
+
+Le differenze da DHL che l'interfaccia deve assorbire, e come:
+
+- **Niente prezzo.** La tariffa BRT è un contratto, non un dato dell'API:
+  `quota()` restituisce l'instradamento (filiale di arrivo, zona) e dice
+  esplicitamente che il prezzo non c'è. Una bozza BRT nasce con
+  `prezzo_stimato_eur = None`, e va bene: meglio un campo vuoto che un
+  numero inventato.
+- **Niente numero di spedizione.** BRT numera per COLLO. Come
+  `tracking_number` si usa il `trackingByParcelID` del primo collo — è il
+  dato con cui BRT stessa dice di cercare la spedizione — e tutti i
+  segnacolli stanno in `numeri_colli`.
+- **Niente prenotazione del ritiro.** `pickup()` ritorna None: BRT passa su
+  giro fisso e l'API non espone nessuna prenotazione. È esattamente il caso
+  che `Corriere.pickup` prevedeva.
+- **Niente riferimento per collo.** Il `parcel` di BRT porta solo il peso:
+  non c'è dove scrivere, collo per collo, il numero dell'ordine. Sulle
+  spedizioni consolidate (più ordini, un'etichetta) questo si perde, quindi
+  gli ordini finiscono tutti nelle `notes` della spedizione — 70 caratteri,
+  e se non ci stanno è giusto che l'operatore lo sappia.
+"""
+import io
+
+from pypdf import PdfReader, PdfWriter
+
+from app import brt
+from app.corrieri.base import Corriere, CorriereError, Destinazione, Emissione, Tracciamento
+
+
+def _tradotto(exc: Exception) -> CorriereError:
+    if isinstance(exc, brt.BRTAPIError):
+        return CorriereError(str(exc), status_code=exc.status_code, payload=exc.payload)
+    return CorriereError(str(exc))
+
+
+def _riferimento_alfanumerico(order_number: str) -> str:
+    """15 caratteri: i nostri "ORD-20261019-8334" ne hanno 17 e gli
+    "IMPORT-DMLAB-20261117-01" anche di più. Si tolgono i prefissi, che
+    sono la parte che non distingue niente; se ancora non basta si tiene
+    la CODA, perché è lì che stanno data e progressivo — tagliando da
+    sinistra, "IMPORT-DMLAB-20261117-01" e "...-02" diventerebbero la
+    stessa stringa sull'etichetta."""
+    massimo = brt.LUNGHEZZE["riferimento_alfanumerico"]
+    pulito = (order_number or "").strip()
+    if len(pulito) > massimo:
+        pulito = pulito.removeprefix("ORD-").removeprefix("IMPORT-")
+    return pulito[-massimo:] if len(pulito) > massimo else pulito
+
+
+def _ordini_in_nota(riferimenti_colli: list[list[str]] | None, capofila: str) -> str:
+    """Gli ordini della spedizione, in ordine e senza ripetizioni. Su una
+    spedizione normale è un ordine solo e la nota è ridondante; su una
+    consolidata è l'unico posto dove i riferimenti sopravvivono."""
+    ordini: list[str] = []
+    for colli in riferimenti_colli or []:
+        for ordine in colli:
+            if ordine and ordine not in ordini:
+                ordini.append(ordine)
+    if not ordini:
+        ordini = [capofila]
+    return " ".join(ordini) if len(ordini) > 1 else ""
+
+
+def _pdf_unico(etichette: list[dict]) -> bytes:
+    """Le etichette BRT arrivano una per collo; qui diventano un PDF solo,
+    una pagina per collo — la stessa forma in cui arriva l'etichetta DHL,
+    così chi la stampa non deve sapere da quale corriere viene.
+    L'impaginazione sul foglio A4 da otto caselle è un'altra cosa e sta
+    altrove."""
+    import base64
+
+    scrittore = PdfWriter()
+    for etichetta in etichette:
+        flusso = etichetta.get("stream")
+        if not flusso:
+            continue
+        for pagina in PdfReader(io.BytesIO(base64.b64decode(flusso))).pages:
+            scrittore.add_page(pagina)
+    uscita = io.BytesIO()
+    scrittore.write(uscita)
+    return uscita.getvalue()
+
+
+class CorriereBRT(Corriere):
+    nome = "brt"
+
+    def quota(self, dest: Destinazione, pesi_kg: list[float], data_iso: str) -> dict:
+        """Instradamento, non quotazione: BRT non espone prezzi. `products`
+        resta vuoto di proposito — chi sceglie un "prodotto" sta ragionando
+        in DHL, e su BRT quella scelta non esiste (il servizio è sempre lo
+        standard)."""
+        try:
+            instradamento = brt.instrada(
+                destinatario_cap=dest.cap,
+                destinatario_citta=dest.citta,
+                destinatario_provincia=dest.provincia,
+                destinatario_paese=dest.paese,
+                numero_colli=len(pesi_kg),
+                peso_totale_kg=sum(float(p) for p in pesi_kg),
+            )
+        except (brt.BRTConfigError, brt.BRTAPIError) as exc:
+            raise _tradotto(exc) from exc
+        return {
+            "products": [],
+            "prezzo_non_disponibile": True,
+            "instradamento": instradamento,
+        }
+
+    def crea(
+        self, *, order_number: str, product_code: str, dest: Destinazione,
+        pesi_kg: list[float], data_iso: str, contrassegno_eur: float | None,
+        riferimenti_colli: list[list[str]] | None,
+        riferimento_numerico: int | None = None,
+    ) -> Emissione:
+        if riferimento_numerico is None:
+            raise CorriereError(
+                "Spedizione BRT senza riferimento numerico: è la chiave con cui la "
+                "spedizione si cancella, e senza non sarebbe più annullabile"
+            )
+        try:
+            risposta = brt.crea_spedizione(
+                riferimento_numerico=riferimento_numerico,
+                riferimento_alfanumerico=_riferimento_alfanumerico(order_number),
+                destinatario_nome=dest.nome,
+                destinatario_contatto=dest.contatto,
+                destinatario_indirizzo=dest.indirizzo,
+                destinatario_cap=dest.cap,
+                destinatario_citta=dest.citta,
+                destinatario_provincia=dest.provincia,
+                destinatario_paese=dest.paese,
+                destinatario_telefono=dest.telefono,
+                destinatario_email=dest.email,
+                pesi_scatoloni_kg=pesi_kg,
+                contrassegno_eur=contrassegno_eur,
+                note=_ordini_in_nota(riferimenti_colli, order_number),
+            )
+        except (brt.BRTConfigError, brt.BRTAPIError) as exc:
+            raise _tradotto(exc) from exc
+
+        etichette = brt.etichette_della_risposta(risposta)
+        if not etichette:
+            raise CorriereError(
+                "BRT ha accettato la spedizione ma non ha restituito etichette: "
+                f"riferimento {riferimento_numerico}, da verificare prima di rifarla",
+                payload=risposta,
+            )
+        return Emissione(
+            tracking_number=etichette[0].get("trackingByParcelID") or etichette[0]["parcelID"],
+            etichetta_pdf=_pdf_unico(etichette),
+            # Vuoto di proposito: l'URL pubblico di tracciabilità BRT non
+            # risulta da nessuna fonte che abbiamo verificato, e un link
+            # inventato è peggio di nessun link — con DHL ci siamo già
+            # presi `risposta["trackingUrl"]`, che era l'URL dell'API.
+            tracking_url="",
+            numeri_colli=[e["parcelID"] for e in etichette if e.get("parcelID")],
+        )
+
+    def pickup(self, spedizioni: list[dict], data_iso: str) -> str | None:
+        """BRT passa su giro fisso e l'API non espone la prenotazione del
+        ritiro: cercata, l'unica occorrenza di "pickup" nella
+        documentazione è `holdForPickup`, cioè il fermo deposito. Nessuna
+        chiamata, nessun riferimento da salvare — e nessun errore, perché
+        non è un guasto: è il modo in cui lavora questo corriere."""
+        return None
+
+    def cancella(self, *, riferimento_numerico: int, order_number: str) -> None:
+        """EFFETTO REALE. Da chiamare solo finché la merce è ancora da noi:
+        dopo il ritiro la filiale ha già confermato e qui non arriva più
+        niente di utile. La macchina a stati è l'unica che può saperlo,
+        quindi il divieto sta lì, non qui."""
+        try:
+            brt.cancella_spedizione(
+                riferimento_numerico=riferimento_numerico,
+                riferimento_alfanumerico=_riferimento_alfanumerico(order_number),
+            )
+        except (brt.BRTConfigError, brt.BRTAPIError) as exc:
+            raise _tradotto(exc) from exc
+
+    def traccia(self, tracking_number: str) -> Tracciamento:
+        try:
+            brt.traccia_spedizione(tracking_number)
+        except (brt.BRTConfigError, brt.BRTAPIError) as exc:
+            raise _tradotto(exc) from exc
+        # Non si arriva qui finché BRT non abilita il tracking: l'endpoint
+        # risponde -57 MISSING PARAM e `_esito` alza. Quando si sbloccherà,
+        # la traduzione dei campi va scritta sulla risposta vera, non su
+        # quella immaginata leggendo lo schema.
+        raise CorriereError(
+            "Tracking BRT non ancora disponibile: l'endpoint risponde -57 MISSING PARAM, "
+            "in attesa di chiarimento da BRT"
+        )

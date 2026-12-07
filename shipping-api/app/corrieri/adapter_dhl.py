@@ -41,6 +41,10 @@ class CorriereDHL(Corriere):
         self, *, order_number: str, product_code: str, dest: Destinazione,
         pesi_kg: list[float], data_iso: str, contrassegno_eur: float | None,
         riferimenti_colli: list[list[str]] | None,
+        # DHL non ha bisogno di un riferimento nostro: l'AWB che assegna
+        # lei è già la chiave. Accettato e ignorato perché la firma è
+        # comune — vedi Corriere.crea.
+        riferimento_numerico: int | None = None,
     ) -> Emissione:
         try:
             risposta = dhl.crea_spedizione(

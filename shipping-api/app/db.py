@@ -383,9 +383,18 @@ def conferma_spedizione(
     return _spedizione_da_riga(row)
 
 
-def registra_pickup_spedizione(spedizione_id: str, *, dispatch_confirmation_number: str) -> dict:
-    """confermata -> ritirata. Chiamare SOLO dopo che dhl.richiedi_pickup
-    ha già avuto successo (ha effetto reale, non è idempotente)."""
+def registra_pickup_spedizione(
+    spedizione_id: str, *, dispatch_confirmation_number: str | None,
+) -> dict:
+    """confermata -> ritirata. Chiamare SOLO dopo che il ritiro presso il
+    corriere è già avvenuto o è stato prenotato (ha effetto reale, non è
+    idempotente).
+
+    `dispatch_confirmation_number` può essere None: BRT passa su giro fisso
+    e non espone nessuna prenotazione, quindi non c'è nessun riferimento da
+    salvare. Lo stato cambia lo stesso — anzi, per BRT questo passaggio è
+    più importante che per DHL, perché il ritiro è il **punto di non
+    ritorno**: da qui la spedizione non si cancella più."""
     with get_connection() as conn:
         row = conn.execute(
             f"""
@@ -402,7 +411,9 @@ def registra_pickup_spedizione(spedizione_id: str, *, dispatch_confirmation_numb
     return _spedizione_da_riga(row)
 
 
-def registra_pickup_multiplo(spedizione_ids: list[str], *, dispatch_confirmation_number: str) -> list[dict]:
+def registra_pickup_multiplo(
+    spedizione_ids: list[str], *, dispatch_confirmation_number: str | None,
+) -> list[dict]:
     """Come registra_pickup_spedizione ma per più spedizioni con lo STESSO
     dispatch_confirmation_number (un solo ritiro DHL per tutte — vedi
     dhl.richiedi_pickup_multiplo). Chiamare SOLO dopo che la richiesta a
@@ -419,6 +430,47 @@ def registra_pickup_multiplo(spedizione_ids: list[str], *, dispatch_confirmation
         ).fetchall()
         conn.commit()
     return [_spedizione_da_riga(row) for row in rows]
+
+
+def assegna_riferimento_corriere(spedizione_id: str) -> int:
+    """Alloca (una volta sola) il riferimento numerico da comunicare al
+    corriere e lo salva sulla spedizione, restituendolo.
+
+    Serve a BRT, dove quel numero è l'unica chiave con cui la spedizione si
+    ritrova e si CANCELLA: va salvato PRIMA di creare la spedizione, non
+    dopo. Se la create fallisse a metà — rete caduta, risposta persa — un
+    riferimento già nostro permette comunque di chiamare la delete e
+    scoprire se qualcosa era nato; un riferimento allocato dopo, no.
+
+    Idempotente: richiamarla su una spedizione che ce l'ha già restituisce
+    quello, non ne brucia un altro.
+    """
+    with get_connection() as conn:
+        row = conn.execute(
+            """
+            UPDATE viscotta.spedizioni
+            SET riferimento_corriere = COALESCE(
+                riferimento_corriere,
+                nextval('viscotta.spedizione_riferimento_corriere_seq')
+            )
+            WHERE id = %s
+            RETURNING riferimento_corriere
+            """,
+            (spedizione_id,),
+        ).fetchone()
+        conn.commit()
+    if row is None:
+        raise ValueError(f"Spedizione {spedizione_id} non trovata")
+    return int(row[0])
+
+
+def fetch_riferimento_corriere(spedizione_id: str) -> int | None:
+    with get_connection() as conn:
+        row = conn.execute(
+            "SELECT riferimento_corriere FROM viscotta.spedizioni WHERE id = %s",
+            (spedizione_id,),
+        ).fetchone()
+    return int(row[0]) if row and row[0] is not None else None
 
 
 def segna_spedizione_fallita(spedizione_id: str, *, errore: str) -> None:

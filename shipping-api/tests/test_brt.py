@@ -1,0 +1,335 @@
+"""Test sul client BRT e sul suo adapter — nessuna chiamata reale.
+
+I corpi di risposta usati qui sono quelli VERI, catturati il 07/12/2026
+dalla spedizione di prova creata e cancellata sul codice 0331009: è il
+motivo per cui la prova si è fatta prima di scrivere il codice. Un test
+scritto sulla risposta immaginata leggendo lo schema avrebbe confermato
+l'immaginazione.
+"""
+import base64
+import io
+
+import pytest
+from pypdf import PdfWriter
+
+from app import brt
+from app.corrieri import per_nome
+from app.corrieri.adapter_brt import (
+    CorriereBRT,
+    _ordini_in_nota,
+    _riferimento_alfanumerico,
+)
+from app.corrieri.base import CorriereError, Destinazione
+
+
+# --------------------------------------------------------------- aiuti
+
+class RispostaFinta:
+    def __init__(self, corpo, status_code=200):
+        self._corpo = corpo
+        self.status_code = status_code
+        self.text = str(corpo)
+
+    def json(self):
+        return self._corpo
+
+
+def _etichetta_pdf_base64(pagine: int = 1) -> str:
+    """Un PDF vero ma minimo, come lo manda BRT: ANSI in Base64."""
+    scrittore = PdfWriter()
+    for _ in range(pagine):
+        scrittore.add_blank_page(width=105 * 72 / 25.4, height=74 * 72 / 25.4)
+    buffer = io.BytesIO()
+    scrittore.write(buffer)
+    return base64.b64encode(buffer.getvalue()).decode()
+
+
+def _risposta_create(colli: int = 1) -> dict:
+    return {
+        "executionMessage": {
+            "code": 0, "severity": "INFO", "codeDesc": "SHIPMENT DATA RECEIVED",
+            "message": "BRT has received shipment information properly",
+        },
+        "arrivalTerminal": "031", "arrivalDepot": "033", "deliveryZone": "30",
+        "departureDepot": 33, "serviceType": "C", "numberOfParcels": colli,
+        "labels": {
+            "label": [
+                {
+                    "dataLength": 4756,
+                    "parcelID": f"03303301953000{1300 + i}",
+                    "trackingByParcelID": f"0330330195300{10 + i}",
+                    "parcelNumberGeoPost": f"0845110978889{i}",
+                    "stream": _etichetta_pdf_base64(),
+                }
+                for i in range(colli)
+            ]
+        },
+    }
+
+
+DESTINAZIONE = Destinazione(
+    nome="ENOTECA RE", indirizzo="Via Patrioti Martiri 21", cap="18035",
+    citta="Dolceacqua", provincia="IM", paese="IT",
+    email="prova@example.com", telefono="+390184000000",
+)
+
+
+@pytest.fixture(autouse=True)
+def _credenziali(monkeypatch):
+    monkeypatch.setenv("BRT_USER_ID", "0331009")
+    monkeypatch.setenv("BRT_PASSWORD", "segreta")
+    monkeypatch.setenv("BRT_SENDER_CUSTOMER_CODE", "0331009")
+    monkeypatch.setenv("BRT_DEPARTURE_DEPOT", "033")
+    monkeypatch.setenv("BRT_TARIFF_CODE_IT", "310")
+
+
+# ------------------------------------------------- l'esito sta nel corpo
+
+def test_errore_brt_arriva_in_http_200(monkeypatch):
+    """La trappola principale di questa API: HTTP 200 con esito negativo.
+    Un client che guarda solo lo status crede sempre che sia andata bene."""
+    monkeypatch.setattr(brt.requests, "post", lambda *a, **k: RispostaFinta({
+        "executionMessage": {"code": -68, "severity": "ERROR",
+                             "codeDesc": "WRONG OR INCONSISTENT DATA",
+                             "message": "isCODMandatory [must not be empty]"},
+    }))
+    with pytest.raises(brt.BRTAPIError) as exc:
+        brt.crea_spedizione(
+            riferimento_numerico=1, riferimento_alfanumerico="X",
+            destinatario_nome="X", destinatario_contatto=None,
+            destinatario_indirizzo="Via Prova 1", destinatario_cap="18035",
+            destinatario_citta="Dolceacqua", destinatario_provincia="IM",
+            destinatario_paese="IT", pesi_scatoloni_kg=[1.0],
+        )
+    assert exc.value.code == -68
+    assert exc.value.status_code == 200
+
+
+def test_iscodmandatory_sempre_presente(monkeypatch):
+    """Omesso, la create risponde -68: misurato il 07/12/2026. Va mandato
+    anche a '0', anche quando il contrassegno non c'è."""
+    inviati = {}
+    monkeypatch.setattr(brt.requests, "post",
+                        lambda url, json, timeout: inviati.update(json) or RispostaFinta(_risposta_create()))
+    brt.crea_spedizione(
+        riferimento_numerico=1, riferimento_alfanumerico="X",
+        destinatario_nome="X", destinatario_contatto=None,
+        destinatario_indirizzo="Via Prova 1", destinatario_cap="18035",
+        destinatario_citta="Dolceacqua", destinatario_provincia="IM",
+        destinatario_paese="IT", pesi_scatoloni_kg=[1.0], contrassegno_eur=None,
+    )
+    assert inviati["createData"]["isCODMandatory"] == "0"
+    assert "cashOnDelivery" not in inviati["createData"]
+
+
+def test_contrassegno_valorizza_i_tre_campi(monkeypatch):
+    inviati = {}
+    monkeypatch.setattr(brt.requests, "post",
+                        lambda url, json, timeout: inviati.update(json) or RispostaFinta(_risposta_create()))
+    brt.crea_spedizione(
+        riferimento_numerico=1, riferimento_alfanumerico="X",
+        destinatario_nome="X", destinatario_contatto=None,
+        destinatario_indirizzo="Via Prova 1", destinatario_cap="18035",
+        destinatario_citta="Dolceacqua", destinatario_provincia="IM",
+        destinatario_paese="IT", pesi_scatoloni_kg=[1.0], contrassegno_eur=1037.20,
+    )
+    dati = inviati["createData"]
+    assert dati["isCODMandatory"] == "1"
+    assert dati["cashOnDelivery"] == 1037.20
+    assert dati["codCurrency"] == "EUR"
+
+
+def test_peso_totale_a_un_decimale_e_colli_in_grammi(monkeypatch):
+    """weightKG è precision=5 scale=1: due decimali non passano. I pesi per
+    collo vanno invece in grammi interi dentro `parcels`."""
+    inviati = {}
+    monkeypatch.setattr(brt.requests, "post",
+                        lambda url, json, timeout: inviati.update(json) or RispostaFinta(_risposta_create(2)))
+    brt.crea_spedizione(
+        riferimento_numerico=1, riferimento_alfanumerico="X",
+        destinatario_nome="X", destinatario_contatto=None,
+        destinatario_indirizzo="Via Prova 1", destinatario_cap="18035",
+        destinatario_citta="Dolceacqua", destinatario_provincia="IM",
+        destinatario_paese="IT", pesi_scatoloni_kg=[11.645, 11.645],
+    )
+    dati = inviati["createData"]
+    assert dati["weightKG"] == 23.3
+    assert dati["parcels"] == [{"grossWeightGrams": 11645}, {"grossWeightGrams": 11645}]
+    assert dati["numberOfParcels"] == 2
+
+
+def test_servizio_sempre_standard(monkeypatch):
+    """E e H costano fino al +30% e +50% e non anticipano la giornata di
+    consegna, solo l'ora: detto da BRT il 07/12/2026."""
+    inviati = {}
+    monkeypatch.setattr(brt.requests, "post",
+                        lambda url, json, timeout: inviati.update(json) or RispostaFinta(_risposta_create()))
+    brt.crea_spedizione(
+        riferimento_numerico=1, riferimento_alfanumerico="X",
+        destinatario_nome="X", destinatario_contatto=None,
+        destinatario_indirizzo="Via Prova 1", destinatario_cap="18035",
+        destinatario_citta="Dolceacqua", destinatario_provincia="IM",
+        destinatario_paese="IT", pesi_scatoloni_kg=[1.0],
+    )
+    assert inviati["createData"]["serviceType"] == ""
+
+
+# --------------------------------------------------- indirizzo e limiti
+
+def test_indirizzo_oltre_35_caratteri_si_ferma():
+    """Non si tronca: un indirizzo tagliato è un pacco che gira a vuoto, e
+    ci è già costato due tentativi falliti su GLI AMICI DEL GALLI."""
+    with pytest.raises(brt.BRTAPIError) as exc:
+        brt._indirizzo_valido("VIA GIUSEPPE GARIBALDI 24 SCALA DESTRA PIANO")
+    assert "accorciato" in str(exc.value)
+
+
+def test_indirizzo_con_a_capo_viene_normalizzato():
+    """JOLLY ALIMENTARI ha gli a capo dentro shipping_address."""
+    assert brt._indirizzo_valido("corte Bettin\n 9/A") == "corte Bettin 9/A"
+
+
+def test_oltre_30_colli_si_ferma():
+    with pytest.raises(brt.BRTAPIError) as exc:
+        brt.crea_spedizione(
+            riferimento_numerico=1, riferimento_alfanumerico="X",
+            destinatario_nome="X", destinatario_contatto=None,
+            destinatario_indirizzo="Via Prova 1", destinatario_cap="18035",
+            destinatario_citta="Dolceacqua", destinatario_provincia="IM",
+            destinatario_paese="IT", pesi_scatoloni_kg=[1.0] * 31,
+        )
+    assert "30 colli" in str(exc.value)
+
+
+# -------------------------------------------------------- cancellazione
+
+def test_delete_ritenta_su_153_e_poi_riesce(monkeypatch):
+    """-153 non è un rifiuto: è "sto ancora registrando la spedizione".
+    Trattarlo come errore significherebbe non riuscire mai a cancellare
+    subito dopo aver creato — che è proprio quando serve."""
+    monkeypatch.setattr(brt.time, "sleep", lambda _: None)
+    esiti = iter([
+        {"executionMessage": {"code": -153, "codeDesc": "SHIPMENT NOT DELETABLE",
+                              "message": "Shipment is still in processing, retry"}},
+        {"executionMessage": {"code": 0, "codeDesc": "SHIPMENT DELETED", "message": ""}},
+    ])
+    monkeypatch.setattr(brt.requests, "put", lambda *a, **k: RispostaFinta(next(esiti)))
+    assert brt.cancella_spedizione(riferimento_numerico=999, riferimento_alfanumerico="X")
+
+
+def test_delete_su_spedizione_inesistente_alza(monkeypatch):
+    monkeypatch.setattr(brt.time, "sleep", lambda _: None)
+    monkeypatch.setattr(brt.requests, "put", lambda *a, **k: RispostaFinta(
+        {"executionMessage": {"code": -151, "codeDesc": "SHIPMENT NOT DELETABLE",
+                              "message": "Shipment is not found with used references"}}))
+    with pytest.raises(brt.BRTAPIError) as exc:
+        brt.cancella_spedizione(riferimento_numerico=999, riferimento_alfanumerico="X")
+    assert exc.value.code == -151
+
+
+def test_delete_tollerante_ignora_il_non_trovato(monkeypatch):
+    monkeypatch.setattr(brt.time, "sleep", lambda _: None)
+    monkeypatch.setattr(brt.requests, "put", lambda *a, **k: RispostaFinta(
+        {"executionMessage": {"code": -151, "codeDesc": "SHIPMENT NOT DELETABLE", "message": ""}}))
+    assert brt.cancella_spedizione(
+        riferimento_numerico=999, riferimento_alfanumerico="X", tollera_assente=True
+    ) is None
+
+
+# -------------------------------------------------------------- adapter
+
+def test_adapter_registrato():
+    assert per_nome("brt").nome == "brt"
+
+
+def test_crea_senza_riferimento_numerico_si_ferma():
+    """Senza il riferimento la spedizione nascerebbe non più cancellabile:
+    meglio non crearla affatto."""
+    with pytest.raises(CorriereError) as exc:
+        CorriereBRT().crea(
+            order_number="ORD-1", product_code="", dest=DESTINAZIONE,
+            pesi_kg=[1.0], data_iso="2026-12-09", contrassegno_eur=None,
+            riferimenti_colli=None,
+        )
+    assert "cancella" in str(exc.value)
+
+
+def test_crea_restituisce_segnacolli_e_un_pdf_per_collo(monkeypatch):
+    from pypdf import PdfReader
+
+    monkeypatch.setattr(brt.requests, "post", lambda *a, **k: RispostaFinta(_risposta_create(3)))
+    emissione = CorriereBRT().crea(
+        order_number="ORD-20261019-8334", product_code="", dest=DESTINAZIONE,
+        pesi_kg=[5.0, 6.0, 7.0], data_iso="2026-12-09", contrassegno_eur=None,
+        riferimenti_colli=None, riferimento_numerico=42,
+    )
+    assert len(emissione.numeri_colli) == 3
+    assert emissione.tracking_number == "033033019530010"
+    assert len(PdfReader(io.BytesIO(emissione.etichetta_pdf)).pages) == 3
+    # Un link inventato è peggio di nessun link.
+    assert emissione.tracking_url == ""
+
+
+def test_pickup_brt_non_prenota_nulla():
+    """Non è un errore: BRT passa su giro fisso e l'API non espone
+    nessuna prenotazione del ritiro."""
+    assert CorriereBRT().pickup([{"shipment_tracking_number": "x"}], "2026-12-09") is None
+
+
+def test_dhl_non_si_cancella():
+    """Con DHL l'emissione dell'AWB è già irreversibile: la differenza fra
+    i due corrieri deve essere visibile, non silenziosa."""
+    with pytest.raises(CorriereError):
+        per_nome("dhl").cancella(riferimento_numerico=1, order_number="ORD-1")
+
+
+def test_riferimento_alfanumerico_tiene_la_coda():
+    """15 caratteri. Tagliando da sinistra, due import dello stesso giorno
+    diventerebbero la stessa stringa sull'etichetta."""
+    assert _riferimento_alfanumerico("ORD-20261019-8334") == "20261019-8334"
+    assert (_riferimento_alfanumerico("IMPORT-DMLAB-20261117-01")
+            != _riferimento_alfanumerico("IMPORT-DMLAB-20261117-02"))
+    assert len(_riferimento_alfanumerico("IMPORT-DMLAB-20261117-01")) == 15
+
+
+def test_spedizione_consolidata_mette_gli_ordini_in_nota():
+    """BRT non ha un riferimento per collo: su una consolidata le note
+    sono l'unico posto dove i riferimenti sopravvivono."""
+    assert _ordini_in_nota([["ORD-A"], ["ORD-B"]], "ORD-A") == "ORD-A ORD-B"
+    # Ordine singolo: la nota sarebbe ridondante col riferimento mittente.
+    assert _ordini_in_nota([["ORD-A"], ["ORD-A"]], "ORD-A") == ""
+
+
+# -------------------------------------------------- foglio A4 da otto
+
+def _etichette(n: int) -> bytes:
+    from app.labels_brt import CASELLA_ALTEZZA, CASELLA_LARGHEZZA
+    scrittore = PdfWriter()
+    for _ in range(n):
+        scrittore.add_blank_page(width=CASELLA_LARGHEZZA, height=CASELLA_ALTEZZA)
+    buffer = io.BytesIO()
+    scrittore.write(buffer)
+    return buffer.getvalue()
+
+
+def test_foglio_a4_otto_caselle_per_pagina():
+    from pypdf import PdfReader
+
+    from app import labels_brt
+
+    foglio = PdfReader(io.BytesIO(labels_brt.foglio_a4(_etichette(9))))
+    assert len(foglio.pages) == 2          # 8 + 1
+    larghezza = float(foglio.pages[0].mediabox.width) / labels_brt.MM
+    altezza = float(foglio.pages[0].mediabox.height) / labels_brt.MM
+    assert round(larghezza) == 210 and round(altezza) == 297
+
+
+def test_foglio_a4_riprende_un_foglio_gia_usato():
+    """Tre caselle già staccate: le prime tre restano vuote e le etichette
+    partono dalla quarta, così l'adesivo avanzato non si butta."""
+    from pypdf import PdfReader
+
+    from app import labels_brt
+
+    foglio = PdfReader(io.BytesIO(labels_brt.foglio_a4(_etichette(5), prima_casella=3)))
+    assert len(foglio.pages) == 1          # 3 vuote + 5 etichette = 8

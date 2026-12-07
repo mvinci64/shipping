@@ -166,6 +166,121 @@ Restano da chiarire le differenze che **cambiano il nostro codice**, in ordine d
 
 ---
 
+## AGGIORNAMENTO 07/12/2026 (sera) — prova eseguita e risposte di BRT
+
+Due fonti nuove: una **prova tecnica reale** sul codice 0331009 e la **risposta punto per punto di
+Michele Seminara**. Quello che segue non è più dedotto dalla documentazione: è misurato o confermato
+dal vettore.
+
+### La prova: creata e cancellata, senza lasciare traccia
+
+Spedizione intestata a noi stessi, 1 collo, 1 kg, nessuna merce.
+
+| passo | esito |
+|---|---|
+| `POST /shipments/shipment` senza `isCODMandatory` | `-68 isCODMandatory [must not be empty]` |
+| idem con `isCODMandatory: "0"` | `0 SHIPMENT DATA RECEIVED` + etichetta |
+| `PUT /shipments/delete` immediato | `-153 Shipment is still in processing, retry` |
+| delete ritentato | `0 SHIPMENT DELETED` |
+| delete ancora | `-151 Shipment is not found with used references` |
+
+BRT ha poi confermato dal suo lato: *"In questo momento in cui scrivo, non ci sono spedizioni
+trasmesse sul codice 0331009"*. La prova non ha lasciato niente.
+
+Tre conseguenze per il codice:
+
+- **`isCODMandatory` va sempre valorizzato**, anche a `"0"`, anche senza contrassegno.
+- **`-153` non è un rifiuto**: è "sto ancora registrando, riprova". L'adapter deve ritentare su `-153`
+  e trattare `-151` come "non c'è più / non c'è mai stata". I due casi sono distinti da codici
+  diversi: **non esiste il fallimento silenzioso** che temevamo.
+- L'etichetta è **105 × 74 mm orizzontale** (il "95 × 65" della documentazione è il riquadro stampato
+  dentro), una pagina per collo, e la ragione sociale viene **troncata a ~26 caratteri**.
+
+### Il foglio A4 da otto caselle lo componiamo noi
+
+L'API restituisce una pagina per collo; `offsetX`/`offsetY` servono alla GUI di BRT per piazzare
+l'etichetta nella casella. A noi non servono: 105 × 74 mm × (2 colonne × 4 righe) = **210 × 296 mm**,
+cioè esattamente l'A4 adesivo prefustellato che il reparto già usa. Impaginiamo noi, e possiamo
+riempire un foglio con i colli di **più spedizioni della stessa giornata**, nell'ordine in cui stanno
+sul bancone. Prova riuscita: `shipping-api/tmp_out/brt_PROVA_foglio_A4.pdf`.
+
+### L'instradamento è per CAP, mai per città
+
+Seminara: Trieste **34121** → linea di arrivo **040**; Trieste **34123** → linea **170**. Qualunque
+cache o tabella di routing va chiavata sul **CAP intero**, mai su città o provincia. È la stessa
+classe di errore del CAP di destinazione preso dalla sede legale.
+
+### Non esiste l'update: modificare è cancellare e ricreare
+
+Confermato: l'operazione di update che immaginavamo **non c'è**. Se cambia il numero di colli, o
+l'indirizzo in modo da cambiare la filiale di arrivo, si invoca `delete` e **contestualmente** una
+`create` nuova. I segnacolli nuovi **non** proseguono la numerazione precedente (una spedizione nata
+`123001` che diventa da 2 colli rinasce `123002`-`123003`, non `123001`-`123002`): le etichette
+vecchie vanno **staccate dal pacco e buttate**, sempre.
+
+Per noi significa che la spedizione BRT ha bisogno di un'operazione **"rifai"** — cancella e ricrea in
+un passo solo, con avviso esplicito all'operatore che le etichette in mano sono da sostituire. Non è
+un dettaglio: è lo scenario quotidiano del "non ci sta in un collo solo".
+
+### Il punto di non ritorno è il ritiro, non l'emissione
+
+Questa è la risposta che aspettavamo, ed è un **no**: *"non c'è un modo per saperlo. La filiale
+conferma le trasmissioni la sera quando l'autista rientra e consegna la distinta borderò in ufficio.
+Per sicurezza, voi considerate il momento in cui l'autista ritira la merce."*
+
+Quindi niente polling, niente stato da interrogare: la regola è temporale e la conosciamo noi.
+
+**Con DHL l'emissione dell'AWB è già irreversibile. Con BRT no.** Finché la merce è da noi, la
+spedizione si cancella. Questo si innesta esattamente sulla nostra macchina a stati:
+
+| stato nostro | BRT |
+|---|---|
+| `bozza` | niente creato |
+| `confermata` (etichetta stampata) | creata ma **ancora cancellabile** |
+| `ritirata` (merce all'autista) | **punto di non ritorno** |
+
+Regola da implementare: `delete` permessa su una spedizione BRT in `confermata`, **vietata** da
+`ritirata` in poi — e in quel caso l'operatore va mandato al telefono, non all'API.
+
+### Il borderò non è un adempimento: è ciò che fa partire la conferma
+
+*"fin quando non affidate merce e borderò, nulla viene confermato"*. La distinta che l'autista riporta
+in filiale la sera **è** il meccanismo di conferma. Non è un modulo burocratico da stampare per
+abitudine: è il documento che chiude il giro. Resta da chiedere se la distinta possiamo generarla noi
+(i parcelID li abbiamo) o se deve nascere dai loro sistemi — è l'unica domanda che separa questo pezzo
+dall'essere completamente automatico.
+
+### Il servizio a orario non serve, e qui il confronto con DHL si chiude
+
+Seminara, non richiesto, sui servizi a orario: `E` (entro mezzogiorno) **fino al +30%**, `H` (entro le
+10:30) **fino al +50%**, disponibili su un sottoinsieme di CAP — e soprattutto **non anticipano il
+giorno di consegna**, solo l'ora dentro quel giorno. Lo standard dichiarato è **24h Sicilia, 48h resto
+d'Italia**, a tariffa piena senza supplementi.
+
+È esattamente la lezione che abbiamo pagato con DHL, detta da loro prima di vendercelo: il servizio a
+orario sposta l'ora, non la data. E il confronto diventa secco — **lo standard gratuito di BRT promette
+le 48 ore che il 12:00 a pagamento di DHL ha mancato nel 72% di 108 spedizioni misurate.**
+
+Conseguenza sul disegno: l'astrazione del "servizio" (STANDARD / ENTRO_MEZZOGIORNO / ENTRO_1030) resta
+**solo per DHL**. Su BRT `serviceType` va vuoto e basta.
+
+### Il contrassegno non è un problema
+
+*"è tutto automatizzato... che affidiate una sola spedizione con contrassegno, o il 100% tutte con
+contrassegno, non aggiunge difficoltà"*. Cade la preoccupazione del massimale e della gestione
+manuale, che su DHL ci è costata un AWB rifatto (Leonardi, 1.037,20 €).
+
+### Cosa resta aperto
+
+1. **Il borderò**: nostro o loro? (unica domanda che blocca l'automazione completa)
+2. **Il ritiro**: l'API non lo espone — cercato a fondo, `pickup` nella documentazione è solo
+   `holdForPickup`, cioè il fermo deposito. O si concorda un **giro fisso quotidiano**, e allora non si
+   prenota più niente, o resta la GUI — ma una volta al giorno, non una per spedizione.
+3. **Il tracking**: `GET /tracking/parcelID/{parcelID}` risponde `-57 MISSING PARAM` su cinque
+   varianti di chiamata. Credenziali diverse o servizio da attivare a parte.
+
+---
+
 ## 4. Cosa manca da noi, prima di poter spedire con BRT
 
 - **Credenziali** (test e produzione) e documentazione API: dal commerciale BRT.
