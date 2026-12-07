@@ -429,3 +429,94 @@ def test_credenziali_mancanti_non_e_tracking_non_disponibile(monkeypatch):
     riga = _riga_tracking_con(monkeypatch, dhl_mod.DHLConfigError("credenziali assenti"))
     assert riga.tracking_non_disponibile is False
     assert riga.errore is not None
+
+
+# ---------------------------------------------------------------------------
+# Interfaccia comune corrieri (07/12/2026)
+# L'adapter DHL deve tradurre e NON cambiare comportamento: i test qui sotto
+# fissano il contratto, non l'implementazione di MyDHL API.
+# ---------------------------------------------------------------------------
+import base64
+
+from app import corrieri
+
+
+DEST = corrieri.Destinazione(
+    nome="ENOTECA RE", indirizzo="Via Roma 12", cap="18035", citta="Dolceacqua",
+    provincia="IM", paese="IT", email="x@y.it", telefono="0184000000",
+)
+
+
+def test_registro_corrieri_e_default():
+    assert corrieri.per_nome("dhl").nome == "dhl"
+    assert corrieri.per_nome(None).nome == "dhl"      # default: le righe vecchie
+    assert corrieri.per_nome("DHL ").nome == "dhl"    # tollerante su spazi e maiuscole
+    with pytest.raises(ValueError):
+        corrieri.per_nome("bartolini")                # meglio fermarsi che spedire col corriere sbagliato
+
+
+def test_adapter_crea_traduce_etichetta_e_url(monkeypatch):
+    from app import dhl as dhl_mod
+    visto = {}
+
+    def crea_finta(**kwargs):
+        visto.update(kwargs)
+        return {
+            "shipmentTrackingNumber": "1234567890",
+            "documents": [{"content": base64.b64encode(b"%PDF-finto").decode()}],
+            "trackingUrl": "https://express.api.dhl.com/mydhlapi/shipments/1234567890/tracking",
+        }
+    monkeypatch.setattr(dhl_mod, "crea_spedizione", crea_finta)
+
+    em = corrieri.per_nome("dhl").crea(
+        order_number="ORD-1", product_code="N", dest=DEST, pesi_kg=[5.0],
+        data_iso="2026-12-07", contrassegno_eur=None, riferimenti_colli=None,
+    )
+    assert em.tracking_number == "1234567890"
+    assert em.etichetta_pdf == b"%PDF-finto"           # decodificato dall'adapter
+    # mai l'URL dell'API: quella pagina non si apre nel browser
+    assert em.tracking_url == (
+        "https://www.dhl.com/it-it/home/tracciabilita.html?tracking-id=1234567890&submit=1"
+    )
+    assert visto["destinatario_nome"] == "ENOTECA RE"
+    assert visto["destinatario_cap"] == "18035"
+
+
+def test_adapter_pickup_una_o_piu_spedizioni(monkeypatch):
+    from app import dhl as dhl_mod
+    chiamate = []
+
+    def singolo(**kw):
+        chiamate.append("singolo"); return {"dispatchConfirmationNumbers": ["PRG-1"]}
+
+    def multiplo(**kw):
+        chiamate.append(f"multiplo:{len(kw['spedizioni'])}")
+        return {"dispatchConfirmationNumbers": ["PRG-2"]}
+
+    monkeypatch.setattr(dhl_mod, "richiedi_pickup", singolo)
+    monkeypatch.setattr(dhl_mod, "richiedi_pickup_multiplo", multiplo)
+    c = corrieri.per_nome("dhl")
+    sped = {"shipment_tracking_number": "1", "product_code": "N", "pesi_scatoloni_kg": [1.0]}
+
+    assert c.pickup([sped], "2026-12-07") == "PRG-1"
+    assert c.pickup([sped, sped], "2026-12-07") == "PRG-2"
+    assert chiamate == ["singolo", "multiplo:2"]
+
+
+def test_adapter_traduce_gli_errori_mantenendo_lo_status(monkeypatch):
+    from app import dhl as dhl_mod
+
+    def esplode(**kw):
+        raise dhl_mod.DHLAPIError(404, {"detail": "No data found"})
+    monkeypatch.setattr(dhl_mod, "traccia_spedizione", lambda _awb: esplode())
+
+    with pytest.raises(corrieri.CorriereError) as exc:
+        corrieri.per_nome("dhl").traccia("5096927021")
+    assert exc.value.status_code == 404      # serve a distinguere "non esiste" da "guasto"
+
+    def manca_config(**kw):
+        raise dhl_mod.DHLConfigError("credenziali assenti")
+    monkeypatch.setattr(dhl_mod, "traccia_spedizione", lambda _awb: manca_config())
+    with pytest.raises(corrieri.CorriereError) as exc2:
+        corrieri.per_nome("dhl").traccia("5096927021")
+    assert exc2.value.status_code is None    # non è colpa del corriere: è nostra

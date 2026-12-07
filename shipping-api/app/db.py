@@ -938,7 +938,8 @@ def fetch_spedizioni_tracciabili(data_da, data_a) -> list[dict]:
             SELECT DISTINCT ON (so.order_number)
                 so.order_number, c.company_name, s.stato,
                 s.shipment_tracking_number, s.dispatch_confirmation_number,
-                s.tracking_url, o.requested_delivery_date, s.pesi_scatoloni_kg
+                s.tracking_url, o.requested_delivery_date, s.pesi_scatoloni_kg,
+                s.corriere
             FROM viscotta.spedizioni s
             CROSS JOIN LATERAL unnest(ARRAY[s.order_number] || s.ordini_aggregati)
                 AS so(order_number)
@@ -963,8 +964,12 @@ def fetch_spedizioni_tracciabili(data_da, data_a) -> list[dict]:
             # serve al confronto col peso rilevato da DHL (vedi
             # routers/spedizioni.tracking_spedizioni)
             "pesi_scatoloni_kg": [float(x) for x in pesi] if pesi else [],
+            # Con quale corriere è stata fatta QUELLA spedizione: una riga
+            # vecchia continua a tracciarsi col suo, anche quando il default
+            # sarà cambiato (vedi app/corrieri/__init__.py).
+            "corriere": corriere,
         }
-        for order_number, cliente, stato, tracking, prg, tracking_url, data_consegna, pesi in rows
+        for order_number, cliente, stato, tracking, prg, tracking_url, data_consegna, pesi, corriere in rows
     ]
 
 

@@ -1,11 +1,10 @@
-import base64
 import datetime
 import re
 
 from fastapi import APIRouter, HTTPException, Response
 from pydantic import BaseModel
 
-from app import db, dhl
+from app import corrieri, db
 from app.routers.cartonizzazioni import _cartonize_ordine_reale, _stato_colli
 
 router = APIRouter()
@@ -103,6 +102,27 @@ def _destinazione(destinatario: dict) -> tuple[str, str, str]:
     )
 
 
+def _destinazione_corriere(destinatario: dict) -> corrieri.Destinazione:
+    """Il nostro dict destinatario tradotto in quello che un corriere vuole:
+    via ripulita da CAP/città, paese in ISO2, e l'insegna già risolta — se il
+    punto di consegna ha un'insegna diversa dalla ragione sociale, va
+    quella sull'etichetta (è quella scritta sulla vetrina) e il nome
+    anagrafico resta come persona di riferimento, vedi
+    sql/destinatario_insegna.sql."""
+    cap, citta, prov = _destinazione(destinatario)
+    nome_anagrafico = destinatario["nome"]
+    insegna = destinatario.get("insegna")
+    return corrieri.Destinazione(
+        nome=insegna or nome_anagrafico,
+        contatto=nome_anagrafico if insegna else None,
+        indirizzo=_indirizzo_spedizione(destinatario["indirizzo"]),
+        cap=cap, citta=citta, provincia=prov,
+        paese=_iso2(destinatario["paese"]),
+        email=destinatario.get("email") or "",
+        telefono=destinatario.get("telefono") or "",
+    )
+
+
 # Prefissi di via noti, per tagliare via il nome azienda quando precede la
 # via nel formato "NOME VIA STRADA N CAP CITTÀ (PROV)" (vedi commento sopra
 # CAP_RE). Elenco minimo, esteso quando emerge un caso reale non coperto.
@@ -171,7 +191,7 @@ def _contrassegno_eur(order_number: str, ordine: dict) -> float | None:
     Portal (CASE WHEN payment_advance_discount THEN 'Anticipo' ELSE
     'Contrassegno' END, confermata dall'utente 18/09/2026): nessuna colonna
     dedicata "modalità di pagamento", solo questi due casi — NULL si
-    comporta come False (contrassegno). dhl.crea_spedizione aggiunge il
+    comporta come False (contrassegno). L'adapter del corriere aggiunge il
     servizio contrassegno (KB) sulla spedizione, così il corriere non
     rilascia la merce senza prima incassare."""
     if ordine["payment_advance_discount"]:
@@ -256,21 +276,18 @@ def _pesi_scatoloni_kg(order_number: str, ordine: dict) -> list[float]:
     return [round(c["peso_g"] / 1000, 3) for c in cartonizzazione["scatoloni"]]
 
 
-def _quota(destinatario: dict, pesi_kg: list[float], data_iso: str) -> dict:
-    cap_dest, citta_dest, prov_dest = _destinazione(destinatario)
+def _quota(destinatario: dict, pesi_kg: list[float], data_iso: str,
+           corriere: str | None = None) -> dict:
     try:
-        return dhl.valida_spedizione(
-            destinatario_cap=cap_dest,
-            destinatario_citta=citta_dest,
-            destinatario_provincia=prov_dest,
-            destinatario_paese=_iso2(destinatario["paese"]),
-            pesi_scatoloni_kg=pesi_kg,
-            data_spedizione_iso=data_iso,
+        return corrieri.per_nome(corriere).quota(
+            _destinazione_corriere(destinatario), pesi_kg, data_iso,
         )
-    except dhl.DHLConfigError as exc:
-        raise HTTPException(status_code=500, detail=str(exc)) from exc
-    except dhl.DHLAPIError as exc:
-        raise HTTPException(status_code=502, detail={"dhl_status": exc.status_code, "dhl_payload": exc.payload}) from exc
+    except corrieri.CorriereError as exc:
+        if exc.status_code is None:
+            raise HTTPException(status_code=500, detail=str(exc)) from exc
+        raise HTTPException(
+            status_code=502, detail={"dhl_status": exc.status_code, "dhl_payload": exc.payload},
+        ) from exc
 
 
 # Prodotto DHL per la consegna TASSATIVA entro mezzogiorno. DHL ne offre
@@ -410,7 +427,7 @@ def _pesi_e_riferimenti(ordini: list[str]) -> tuple[list[float], list[str]]:
     spedizione consolidata i colli dei vari ordini restano colli distinti:
     non si rimescola la cartonizzazione, si somma solo ciò che parte
     insieme — così ogni collo può portare il riferimento del proprio
-    ordine sull'etichetta DHL (vedi dhl.crea_spedizione)."""
+    ordine sull'etichetta del corriere (vedi corrieri/adapter_dhl.py)."""
     pesi: list[float] = []
     riferimenti: list[str] = []
     for order_number in ordini:
@@ -822,17 +839,16 @@ def tracking_spedizioni(
     for s in db.fetch_spedizioni_tracciabili(data_da, data_a):
         peso_rilevato = None
         try:
-            tracking = dhl.traccia_spedizione(s["shipment_tracking_number"])
-            stato_dhl, consegna_stimata, eventi, errore = (
-                tracking["stato"], tracking["consegna_stimata"], tracking["eventi"], None,
-            )
-            peso_rilevato = tracking["peso_rilevato_kg"]
+            tracking = corrieri.per_nome(s.get("corriere")).traccia(s["shipment_tracking_number"])
+            stato_dhl, consegna_stimata, errore = tracking.stato, tracking.consegna_stimata, None
+            eventi = [{"data": e.data, "descrizione": e.descrizione} for e in tracking.eventi]
+            peso_rilevato = tracking.peso_rilevato_kg
             non_disponibile = False
-        except (dhl.DHLConfigError, dhl.DHLAPIError) as exc:
+        except corrieri.CorriereError as exc:
             stato_dhl, consegna_stimata, eventi, errore = None, None, [], str(exc)
-            # 404 = DHL non ha (più) quella spedizione: nessuna azione
-            # possibile, quindi non va mostrato come errore rosso.
-            non_disponibile = isinstance(exc, dhl.DHLAPIError) and exc.status_code == 404
+            # 404 = il corriere non ha (più) quella spedizione: nessuna
+            # azione possibile, quindi non va mostrato come errore rosso.
+            non_disponibile = exc.status_code == 404
         dichiarato = round(sum(float(p) for p in s["pesi_scatoloni_kg"]), 3) if s.get("pesi_scatoloni_kg") else None
         righe.append(RigaTracking(
             order_number=s["order_number"], cliente=s["cliente"], data_consegna=s["data_consegna"],
@@ -882,7 +898,7 @@ def dettaglio_spedizione(spedizione_id: str) -> SpedizioneResponse:
 @router.post("/spedizioni/{spedizione_id}/conferma", response_model=SpedizioneResponse)
 def conferma_spedizione(spedizione_id: str) -> SpedizioneResponse:
     """bozza -> confermata. QUESTA CHIAMATA HA EFFETTO REALE: crea la
-    spedizione DHL vera con relativo costo (dhl.crea_spedizione). Va
+    spedizione vera presso il corriere, con relativo costo. Va
     invocata solo dopo controllo umano della bozza (GET /spedizioni/{id}).
 
     Gate: rifiuta (409) se il reparto non ha ancora scansionato tutti i
@@ -958,7 +974,6 @@ def conferma_spedizione(spedizione_id: str) -> SpedizioneResponse:
             )
         riferimenti_colli = [[o] for o in riferimenti_per_collo]
 
-    cap_dest, citta_dest, prov_dest = _destinazione(destinatario)
     nome_anagrafico = destinatario["nome"] or ordine["cliente"]
     # Il contrassegno si calcola adesso, non alla bozza: se il pagamento è
     # cambiato nel frattempo (succede: un ordine passa ad anticipato, o il
@@ -969,24 +984,12 @@ def conferma_spedizione(spedizione_id: str) -> SpedizioneResponse:
     )
     _vieta_tassativa_con_contrassegno(spedizione["product_code"], contrassegno_da_inviare)
     try:
-        risposta = dhl.crea_spedizione(
+        emissione = corrieri.per_nome(spedizione["corriere"]).crea(
             order_number=spedizione["order_number"],
             product_code=spedizione["product_code"],
-            # Se il punto di consegna ha un'insegna diversa dalla ragione
-            # sociale, sull'etichetta va l'insegna (è quella scritta sulla
-            # vetrina) e il nome anagrafico resta come persona di
-            # riferimento — vedi sql/destinatario_insegna.sql.
-            destinatario_nome=destinatario["insegna"] or nome_anagrafico,
-            destinatario_contatto=nome_anagrafico if destinatario["insegna"] else None,
-            destinatario_email=destinatario["email"] or "",
-            destinatario_telefono=destinatario["telefono"] or "",
-            destinatario_indirizzo=_indirizzo_spedizione(destinatario["indirizzo"]),
-            destinatario_cap=cap_dest,
-            destinatario_citta=citta_dest,
-            destinatario_provincia=prov_dest,
-            destinatario_paese=_iso2(destinatario["paese"]),
-            pesi_scatoloni_kg=spedizione["pesi_scatoloni_kg"],
-            data_spedizione_iso=_prossima_data_spedizione(),
+            dest=_destinazione_corriere({**destinatario, "nome": nome_anagrafico}),
+            pesi_kg=spedizione["pesi_scatoloni_kg"],
+            data_iso=_prossima_data_spedizione(),
             # Totale di tutti gli ordini della spedizione: il corriere
             # riscuote una volta sola alla consegna (vedi
             # _contrassegno_totale).
@@ -995,21 +998,17 @@ def conferma_spedizione(spedizione_id: str) -> SpedizioneResponse:
             # ai pesi dal controllo qui sopra).
             riferimenti_colli=riferimenti_colli,
         )
-    except (dhl.DHLConfigError, dhl.DHLAPIError) as exc:
+    except corrieri.CorriereError as exc:
         db.segna_spedizione_fallita(spedizione_id, errore=str(exc))
-        status = 502 if isinstance(exc, dhl.DHLAPIError) else 500
-        raise HTTPException(status_code=status, detail=str(exc)) from exc
+        raise HTTPException(
+            status_code=502 if exc.status_code is not None else 500, detail=str(exc),
+        ) from exc
 
-    etichetta_b64 = risposta["documents"][0]["content"]
-    tracking_number = risposta["shipmentTrackingNumber"]
     aggiornata = db.conferma_spedizione(
         spedizione_id,
-        shipment_tracking_number=tracking_number,
-        # NON risposta["trackingUrl"]: quello è l'URL dell'API DHL
-        # (express.api.dhl.com/...), non la pagina pubblica di
-        # tracciabilità che si può aprire nel browser.
-        tracking_url=f"https://www.dhl.com/it-it/home/tracciabilita.html?tracking-id={tracking_number}&submit=1",
-        etichetta_pdf=base64.b64decode(etichetta_b64),
+        shipment_tracking_number=emissione.tracking_number,
+        tracking_url=emissione.tracking_url,
+        etichetta_pdf=emissione.etichetta_pdf,
     )
     # Si riporta l'importo REALMENTE inviato a DHL: finora la risposta della
     # conferma lo mostrava sempre vuoto (il modello non lo rileggeva), e su
@@ -1039,7 +1038,7 @@ def etichetta_spedizione(spedizione_id: str) -> Response:
 @router.post("/spedizioni/{spedizione_id}/pickup", response_model=SpedizioneResponse)
 def richiedi_pickup_spedizione(spedizione_id: str, data_pickup: datetime.date | None = None) -> SpedizioneResponse:
     """confermata -> ritirata. QUESTA CHIAMATA HA EFFETTO REALE: prenota
-    il ritiro DHL vero (dhl.richiedi_pickup). data_pickup di default
+    il ritiro vero presso il corriere. data_pickup di default
     domani (i ritiri lo stesso giorno spesso non sono più prenotabili
     dopo il cutoff — vedi pickupCapabilities in /rates)."""
     spedizione = db.fetch_spedizione(spedizione_id)
@@ -1050,18 +1049,14 @@ def richiedi_pickup_spedizione(spedizione_id: str, data_pickup: datetime.date | 
 
     data_iso = (data_pickup or (datetime.date.today() + datetime.timedelta(days=1))).isoformat()
     try:
-        risposta = dhl.richiedi_pickup(
-            shipment_tracking_number=spedizione["shipment_tracking_number"],
-            product_code=spedizione["product_code"],
-            pesi_scatoloni_kg=spedizione["pesi_scatoloni_kg"],
-            data_pickup_iso=data_iso,
-        )
-    except (dhl.DHLConfigError, dhl.DHLAPIError) as exc:
-        status = 502 if isinstance(exc, dhl.DHLAPIError) else 500
-        raise HTTPException(status_code=status, detail=str(exc)) from exc
+        riferimento = corrieri.per_nome(spedizione["corriere"]).pickup([spedizione], data_iso)
+    except corrieri.CorriereError as exc:
+        raise HTTPException(
+            status_code=502 if exc.status_code is not None else 500, detail=str(exc),
+        ) from exc
 
     aggiornata = db.registra_pickup_spedizione(
-        spedizione_id, dispatch_confirmation_number=risposta["dispatchConfirmationNumbers"][0],
+        spedizione_id, dispatch_confirmation_number=riferimento,
     )
     return SpedizioneResponse(**aggiornata)
 
@@ -1094,24 +1089,23 @@ def richiedi_pickup_multiplo(body: RichiestaPickupMultiplo) -> list[SpedizioneRe
         spedizioni.append(spedizione)
 
     data_iso = (body.data_pickup or (datetime.date.today() + datetime.timedelta(days=1))).isoformat()
-    try:
-        risposta = dhl.richiedi_pickup_multiplo(
-            spedizioni=[
-                {
-                    "shipment_tracking_number": s["shipment_tracking_number"],
-                    "product_code": s["product_code"],
-                    "pesi_scatoloni_kg": s["pesi_scatoloni_kg"],
-                }
-                for s in spedizioni
-            ],
-            data_pickup_iso=data_iso,
+    # Tutte le spedizioni di un ritiro unico devono essere dello stesso
+    # corriere: un furgone solo non può essere di due vettori.
+    nomi = {s["corriere"] for s in spedizioni}
+    if len(nomi) > 1:
+        raise HTTPException(
+            status_code=422,
+            detail=f"Ritiro unico con corrieri diversi ({sorted(nomi)}): servono due ritiri",
         )
-    except (dhl.DHLConfigError, dhl.DHLAPIError) as exc:
-        status = 502 if isinstance(exc, dhl.DHLAPIError) else 500
-        raise HTTPException(status_code=status, detail=str(exc)) from exc
+    try:
+        riferimento = corrieri.per_nome(nomi.pop()).pickup(spedizioni, data_iso)
+    except corrieri.CorriereError as exc:
+        raise HTTPException(
+            status_code=502 if exc.status_code is not None else 500, detail=str(exc),
+        ) from exc
 
     aggiornate = db.registra_pickup_multiplo(
-        body.spedizione_ids, dispatch_confirmation_number=risposta["dispatchConfirmationNumbers"][0],
+        body.spedizione_ids, dispatch_confirmation_number=riferimento,
     )
     return [SpedizioneResponse(**a) for a in aggiornate]
 
