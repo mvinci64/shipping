@@ -234,7 +234,11 @@ def crea_spedizione(
             f"{len(pesi_scatoloni_kg)}",
             status_code=400,
         )
-    colli = []
+    # I pesi per collo si controllano ma NON si mandano: `parcels` è nella
+    # definizione Swagger di createData, ma il servizio reale la rifiuta con
+    # -68 'Unrecognized field "parcels"' (07/12/2026, prima spedizione
+    # Shopify). BRT vuole il solo peso totale e il numero di colli. Lo
+    # schema pubblicato e il servizio non coincidono: comanda il servizio.
     for peso_kg in pesi_scatoloni_kg:
         grammi = int(round(float(peso_kg) * 1000))
         if not 1 <= grammi <= MAX_PESO_COLLO_G:
@@ -243,7 +247,6 @@ def crea_spedizione(
                 f"collo da {grammi} g: BRT accetta da 1 a {MAX_PESO_COLLO_G} g",
                 status_code=400,
             )
-        colli.append({"grossWeightGrams": grammi})
 
     dati = {
         "network": "",
@@ -255,7 +258,7 @@ def crea_spedizione(
         "alphanumericSenderReference": _taglia(
             riferimento_alfanumerico, "riferimento_alfanumerico"
         ),
-        "numberOfParcels": len(colli),
+        "numberOfParcels": len(pesi_scatoloni_kg),
         # precision=5 scale=1: un decimale, non due.
         "weightKG": round(sum(float(p) for p in pesi_scatoloni_kg), 1),
         "notes": _taglia(note, "note"),
@@ -264,7 +267,6 @@ def crea_spedizione(
         # NON anticipano la giornata di consegna, solo l'ora dentro quella
         # giornata — detto da BRT, non dedotto. Non li usiamo.
         "serviceType": "",
-        "parcels": colli,
         **_dati_destinatario(
             nome=destinatario_nome, indirizzo=destinatario_indirizzo,
             cap=destinatario_cap, citta=destinatario_citta,

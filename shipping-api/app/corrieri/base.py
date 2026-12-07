@@ -100,9 +100,17 @@ class Corriere:
         pesi_kg: list[float], data_iso: str, contrassegno_eur: float | None,
         riferimenti_colli: list[list[str]] | None,
         riferimento_numerico: int | None = None,
+        note_consegna: str = "",
     ) -> Emissione:
         """EFFETTO REALE: crea la spedizione e restituisce numero ed
         etichetta.
+
+        `note_consegna` sono le istruzioni per chi consegna ("Portineria",
+        "citofono interno 3", "chiuso il lunedì"). Nascono con Shopify, che
+        ha un secondo rigo di indirizzo: gli indirizzi del Portal stanno su
+        una riga sola e questo dato non c'era. Perderlo è la stessa classe
+        di errore dell'indirizzo sbagliato — il pacco arriva e torna
+        indietro.
 
         `riferimento_numerico` è un numero NOSTRO, allocato e salvato prima
         della chiamata. DHL non lo usa (lì la spedizione si ritrova con

@@ -139,9 +139,8 @@ def test_contrassegno_valorizza_i_tre_campi(monkeypatch):
     assert dati["codCurrency"] == "EUR"
 
 
-def test_peso_totale_a_un_decimale_e_colli_in_grammi(monkeypatch):
-    """weightKG è precision=5 scale=1: due decimali non passano. I pesi per
-    collo vanno invece in grammi interi dentro `parcels`."""
+def test_peso_totale_a_un_decimale(monkeypatch):
+    """weightKG è precision=5 scale=1: due decimali non passano."""
     inviati = {}
     monkeypatch.setattr(brt.requests, "post",
                         lambda url, json, timeout: inviati.update(json) or RispostaFinta(_risposta_create(2)))
@@ -154,8 +153,10 @@ def test_peso_totale_a_un_decimale_e_colli_in_grammi(monkeypatch):
     )
     dati = inviati["createData"]
     assert dati["weightKG"] == 23.3
-    assert dati["parcels"] == [{"grossWeightGrams": 11645}, {"grossWeightGrams": 11645}]
     assert dati["numberOfParcels"] == 2
+    # `parcels` è nello schema Swagger ma il servizio reale la rifiuta con
+    # -68 "Unrecognized field": si manda solo il peso totale.
+    assert "parcels" not in dati
 
 
 def test_servizio_sempre_standard(monkeypatch):
@@ -333,3 +334,17 @@ def test_foglio_a4_riprende_un_foglio_gia_usato():
 
     foglio = PdfReader(io.BytesIO(labels_brt.foglio_a4(_etichette(5), prima_casella=3)))
     assert len(foglio.pages) == 1          # 3 vuote + 5 etichette = 8
+
+
+def test_nota_mette_prima_le_istruzioni_di_consegna():
+    """70 caratteri: se non ci stanno entrambe, a cedere sono i
+    riferimenti degli ordini — quelli si ritrovano dal riferimento
+    mittente, una portineria no."""
+    from app.corrieri.adapter_brt import _nota
+
+    assert _nota("Portineria", None, "ORD-A") == "Portineria"
+    assert _nota("Portineria", [["ORD-A"], ["ORD-B"]], "ORD-A") == "Portineria · ORD-A ORD-B"
+    lunga = _nota("Citofonare al custode, cortile interno a destra", 
+                  [["ORD-20261019-8334"], ["ORD-20261019-8335"]], "ORD-20261019-8334")
+    assert len(lunga) <= 70
+    assert lunga.startswith("Citofonare")

@@ -45,6 +45,11 @@ class CorriereDHL(Corriere):
         # lei è già la chiave. Accettato e ignorato perché la firma è
         # comune — vedi Corriere.crea.
         riferimento_numerico: int | None = None,
+        # Non ancora mandato a DHL: il campo esiste in MyDHL API
+        # (deliveryInstructions) ma non l'abbiamo mai usato e non ha test.
+        # Accettato qui perché la firma è comune; da collegare quando
+        # servirà anche su DHL.
+        note_consegna: str = "",
     ) -> Emissione:
         try:
             risposta = dhl.crea_spedizione(

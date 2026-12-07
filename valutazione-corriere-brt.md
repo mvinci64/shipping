@@ -270,6 +270,18 @@ Conseguenza sul disegno: l'astrazione del "servizio" (STANDARD / ENTRO_MEZZOGIOR
 contrassegno, non aggiunge difficoltà"*. Cade la preoccupazione del massimale e della gestione
 manuale, che su DHL ci è costata un AWB rifatto (Leonardi, 1.037,20 €).
 
+### Due cose scoperte solo spedendo davvero (07/12/2026, ordine Shopify #1016)
+
+- **`parcels` non esiste.** La definizione Swagger di `createData` elenca un array `parcels` con il
+  peso lordo di ogni collo; il servizio reale lo rifiuta con `-68 Unrecognized field "parcels"`. BRT
+  vuole **solo** `numberOfParcels` e `weightKG` totale. Dove schema pubblicato e servizio non
+  coincidono, comanda il servizio.
+- **Le `notes` non si stampano sull'etichetta.** "Portineria" è stata accettata dalla create ma sul
+  segnacollo non compare: l'etichetta porta ragione sociale, via, località, provincia, peso e
+  riferimento mittente, nient'altro. Se l'istruzione di consegna arrivi all'autista sul palmare non
+  lo sappiamo — **domanda aperta con BRT**. Finché non lo sappiamo, un'istruzione di consegna va
+  scritta anche **a mano sul collo**.
+
 ### Cosa resta aperto
 
 1. **Il borderò**: nostro o loro? (unica domanda che blocca l'automazione completa)

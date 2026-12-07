@@ -62,6 +62,18 @@ def _ordini_in_nota(riferimenti_colli: list[list[str]] | None, capofila: str) ->
     return " ".join(ordini) if len(ordini) > 1 else ""
 
 
+def _nota(note_consegna: str, riferimenti_colli, capofila: str) -> str:
+    """Le `notes` di BRT sono 70 caratteri e sono l'unico campo libero che
+    arriva a chi consegna. Ci finiscono due cose diverse, e in questo
+    ordine: prima le **istruzioni di consegna**, che servono all'autista,
+    poi i riferimenti degli ordini, che servono solo su una spedizione
+    consolidata. Se non ci stanno entrambe, a cedere sono i riferimenti —
+    un ordine si ritrova dal nostro riferimento mittente, una portineria
+    no."""
+    pezzi = [p for p in (note_consegna.strip(), _ordini_in_nota(riferimenti_colli, capofila)) if p]
+    return " · ".join(pezzi)[: brt.LUNGHEZZE["note"]]
+
+
 def _pdf_unico(etichette: list[dict]) -> bytes:
     """Le etichette BRT arrivano una per collo; qui diventano un PDF solo,
     una pagina per collo — la stessa forma in cui arriva l'etichetta DHL,
@@ -112,6 +124,7 @@ class CorriereBRT(Corriere):
         pesi_kg: list[float], data_iso: str, contrassegno_eur: float | None,
         riferimenti_colli: list[list[str]] | None,
         riferimento_numerico: int | None = None,
+        note_consegna: str = "",
     ) -> Emissione:
         if riferimento_numerico is None:
             raise CorriereError(
@@ -133,7 +146,7 @@ class CorriereBRT(Corriere):
                 destinatario_email=dest.email,
                 pesi_scatoloni_kg=pesi_kg,
                 contrassegno_eur=contrassegno_eur,
-                note=_ordini_in_nota(riferimenti_colli, order_number),
+                note=_nota(note_consegna, riferimenti_colli, order_number),
             )
         except (brt.BRTConfigError, brt.BRTAPIError) as exc:
             raise _tradotto(exc) from exc
