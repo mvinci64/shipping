@@ -12,9 +12,25 @@ Due copie: una resta all'autista, una torna a noi firmata. La copia firmata
 anche il momento del **punto di non ritorno**: da lì la spedizione non si
 annulla più.
 
-Se BRT ci dirà che pretende una distinta generata dai suoi sistemi, questo
-modulo diventa inutile e si butta. Finché non lo dice, è meglio di niente —
-e niente è quello che abbiamo oggi.
+**Confermato da BRT il 07/12/2026**: il borderò lo dobbiamo fare noi, e
+serve a due cose.
+
+1. Dire all'ufficio partenze che sul nostro codice cliente ci sono
+   spedizioni da confermare, **e quali**. Per questo porta il codice
+   cliente in testa e l'elenco completo.
+2. **Vale come documento di trasporto.** Se le forze dell'ordine fermano
+   l'autista, il borderò riepilogativo sostituisce a tutti i fini di legge
+   i singoli DDT. Non è un promemoria interno: è il documento che viaggia
+   col camion.
+
+Il contenuto minimo richiesto da BRT, per ogni spedizione: **destinatario,
+colli, peso, numero di segnacollo**. Il **contrassegno** è gradito, per le
+verifiche incrociate. Sono esattamente le colonne qui sotto — il che
+significa che questo formato va bene, non che è stato approvato riga per
+riga: se un giorno l'ufficio partenze chiede altro, si aggiunge qui.
+
+Il segnacollo stampato è il **parcelID a 18 cifre**, quello del codice a
+barre sull'etichetta: è il numero che l'autista confronta col pacco.
 """
 import datetime
 import io

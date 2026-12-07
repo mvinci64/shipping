@@ -366,3 +366,61 @@ def test_nota_mette_prima_le_istruzioni_di_consegna():
                   [["ORD-20261019-8334"], ["ORD-20261019-8335"]], "ORD-20261019-8334")
     assert len(lunga) <= 70
     assert lunga.startswith("Citofonare")
+
+
+# -------------------------------------------------------------- tracking
+
+def test_tracking_prima_della_conferma_e_un_404_non_un_guasto(monkeypatch):
+    """-57 sul tracking non vuol dire "parametro sbagliato": vuol dire che
+    la filiale non ha ancora confermato, e quindi per BRT la spedizione non
+    esiste. Va mostrato come "non ancora disponibile", non come errore."""
+    monkeypatch.setattr(brt.requests, "get", lambda *a, **k: RispostaFinta(
+        {"ttParcelIdResponse": {"executionMessage": {"code": -57, "codeDesc": "MISSING PARAM",
+                                                     "message": ""}}}))
+    with pytest.raises(CorriereError) as exc:
+        CorriereBRT().traccia("033110019530002151")
+    assert exc.value.status_code == 404
+    assert "non ancora confermata" in str(exc.value)
+
+
+def test_tracking_traduce_i_campi_brt(monkeypatch):
+    monkeypatch.setattr(brt.requests, "get", lambda *a, **k: RispostaFinta({
+        "ttParcelIdResponse": {
+            "executionMessage": {"code": 0, "codeDesc": "OK", "message": ""},
+            "bolla": {
+                "dati_spedizione": {"descrizione_stato_sped_parte1": "CONSEGNATA",
+                                    "descrizione_stato_sped_parte2": "AL DESTINATARIO"},
+                "dati_consegna": {"data_teorica_consegna": "09/12/2026",
+                                  "ora_teorica_consegna_a": "18:00",
+                                  "data_consegna_merce": "09/12/2026",
+                                  "ora_consegna_merce": "11:42"},
+                "merce": {"colli": 1, "peso_kg": 3.4},
+                "eventi": {"evento": [
+                    {"data": "07/12/2026", "ora": "18:30", "descrizione": "PARTITA DA", "filiale": "AVOLA"},
+                    {"data": "09/12/2026", "ora": "11:42", "descrizione": "CONSEGNATA", "filiale": "BERGAMO"},
+                ]},
+            },
+        }
+    }))
+    t = CorriereBRT().traccia("033110019530002151")
+    assert t.stato == "CONSEGNATA AL DESTINATARIO"
+    assert t.consegna_stimata == "2026-12-09T18:00"
+    assert t.data_evento == "2026-12-09T11:42"
+    assert t.peso_rilevato_kg == 3.4 and t.pezzi_rilevati == 1
+    assert len(t.eventi) == 2
+    assert t.eventi[0].data == "2026-12-07T18:30"
+    assert "AVOLA" in t.eventi[0].descrizione
+
+
+def test_tracking_con_un_solo_evento(monkeypatch):
+    """BRT annida le liste di un elemento come oggetto, non come lista:
+    stessa trappola delle etichette."""
+    monkeypatch.setattr(brt.requests, "get", lambda *a, **k: RispostaFinta({
+        "ttParcelIdResponse": {
+            "executionMessage": {"code": 0, "codeDesc": "OK", "message": ""},
+            "bolla": {"eventi": {"evento": {"data": "07/12/2026", "ora": "18:30",
+                                            "descrizione": "PARTITA", "filiale": ""}}},
+        }
+    }))
+    t = CorriereBRT().traccia("x")
+    assert len(t.eventi) == 1 and t.eventi[0].descrizione == "PARTITA"

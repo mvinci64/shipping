@@ -61,6 +61,10 @@ ATTESE_RITENTATIVO_DELETE_S = (0, 2, 5, 10, 20, 30)
 CODICE_OK = 0
 CODICE_IN_LAVORAZIONE = -153          # riprova: non è un rifiuto
 CODICE_NON_TROVATA = -151             # non c'è (già cancellata, o mai esistita)
+# Sul tracking NON vuol dire "parametro sbagliato": vuol dire che la
+# spedizione non è ancora stata confermata dalla filiale, e quindi per
+# BRT non esiste. Il tracciamento nasce dopo il borderò della sera.
+CODICE_PARAM_MANCANTE = -57
 
 
 class BRTConfigError(RuntimeError):
@@ -362,13 +366,11 @@ def cancella_spedizione(
 
 
 def traccia_spedizione(parcel_id: str) -> dict:
-    """Sola lettura. NON FUNZIONA ANCORA: l'endpoint risponde
-    `-57 MISSING PARAM` con le credenziali passate in query string, in
-    path, con e senza parametri aggiuntivi (provato il 07/12/2026).
-    Domanda aperta con BRT: credenziali diverse da quelle della Shipment
-    API, o servizio da attivare a parte. Il codice resta qui perché la
-    forma della chiamata è quella documentata — manca il permesso, non la
-    chiamata."""
+    """Sola lettura. Risponde `-57 MISSING PARAM` finché la spedizione non
+    è stata **confermata dalla filiale**: non è un problema di credenziali
+    (sono le stesse della Shipment API) ma il fatto che per BRT quella
+    spedizione non esiste ancora. La conferma avviene la sera del ritiro,
+    quando l'autista riporta il borderò (BRT, 07/12/2026)."""
     account = _account()
     risposta = requests.get(
         f"{BASE_URL}/tracking/parcelID/{parcel_id}",

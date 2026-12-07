@@ -25,7 +25,14 @@ import io
 from pypdf import PdfReader, PdfWriter
 
 from app import brt
-from app.corrieri.base import Corriere, CorriereError, Destinazione, Emissione, Tracciamento
+from app.corrieri.base import (
+    Corriere,
+    CorriereError,
+    Destinazione,
+    Emissione,
+    Evento,
+    Tracciamento,
+)
 
 
 # Pagina pubblica di tracciabilità BRT. NON dedotta da noi: è la forma che
@@ -101,6 +108,58 @@ def _pdf_unico(etichette: list[dict]) -> bytes:
     uscita = io.BytesIO()
     scrittore.write(uscita)
     return uscita.getvalue()
+
+
+def _quando(data: str, ora: str = "") -> str:
+    """Le date BRT arrivano come gg/mm/aaaa; le nostre viaggiano in ISO,
+    perché è così che le legge il resto del sistema (e DHL)."""
+    data = (data or "").strip()
+    ora = (ora or "").strip()
+    if len(data) == 10 and data[2] == "/" and data[5] == "/":
+        giorno, mese, anno = data.split("/")
+        data = f"{anno}-{mese}-{giorno}"
+    return f"{data}T{ora}" if data and ora else data
+
+
+def _tracciamento(risposta: dict) -> Tracciamento:
+    """Traduzione dei campi del tracking BRT.
+
+    I nomi dei campi non sono immaginati: sono quelli dello scheletro che
+    l'API ci ha restituito davvero (vuoto, con -57) il 07/12/2026. La
+    forma dei VALORI invece non l'abbiamo ancora vista piena — va
+    riverificata sulla prima spedizione consegnata."""
+    bolla = risposta.get("bolla") or {}
+    spedizione = bolla.get("dati_spedizione") or {}
+    consegna = bolla.get("dati_consegna") or {}
+    merce = bolla.get("merce") or {}
+
+    grezzi = (bolla.get("eventi") or {})
+    grezzi = grezzi.get("evento", grezzi) if isinstance(grezzi, dict) else grezzi
+    if isinstance(grezzi, dict):
+        grezzi = [grezzi]
+    eventi = [
+        Evento(data=_quando(e.get("data", ""), e.get("ora", "")),
+               descrizione=" ".join(filter(None, (e.get("descrizione", ""), e.get("filiale", "")))).strip())
+        for e in (grezzi or [])
+    ]
+
+    stato = " ".join(filter(None, (
+        spedizione.get("descrizione_stato_sped_parte1", ""),
+        spedizione.get("descrizione_stato_sped_parte2", ""),
+    ))).strip()
+
+    consegnata = _quando(consegna.get("data_consegna_merce", ""),
+                         consegna.get("ora_consegna_merce", ""))
+    return Tracciamento(
+        stato=stato or "—",
+        data_evento=consegnata or (eventi[-1].data if eventi else None),
+        consegna_stimata=_quando(consegna.get("data_teorica_consegna", ""),
+                                 consegna.get("ora_teorica_consegna_a", "")) or None,
+        # BRT pesa come DHL: è il numero che conta per la fattura, non il nostro.
+        peso_rilevato_kg=float(merce["peso_kg"]) if merce.get("peso_kg") else None,
+        pezzi_rilevati=int(merce["colli"]) if merce.get("colli") else None,
+        eventi=eventi,
+    )
 
 
 class CorriereBRT(Corriere):
@@ -196,15 +255,20 @@ class CorriereBRT(Corriere):
             raise _tradotto(exc) from exc
 
     def traccia(self, tracking_number: str) -> Tracciamento:
+        """Il tracking BRT **nasce dopo la conferma della filiale**, non
+        all'emissione dell'etichetta: prima di quel momento l'endpoint
+        risponde `-57 MISSING PARAM`, che non è un problema di credenziali
+        ma "questa spedizione per me non esiste ancora" (BRT, 07/12/2026).
+        È la stessa asimmetria del resto: con DHL l'AWB esiste appena
+        emesso, con BRT la spedizione diventa reale quando parte."""
         try:
-            brt.traccia_spedizione(tracking_number)
+            risposta = brt.traccia_spedizione(tracking_number)
         except (brt.BRTConfigError, brt.BRTAPIError) as exc:
+            if getattr(exc, "code", None) == brt.CODICE_PARAM_MANCANTE:
+                raise CorriereError(
+                    "Spedizione non ancora confermata da BRT: il tracciamento compare "
+                    "dopo che la filiale ha registrato il borderò, di norma la sera del ritiro",
+                    status_code=404,
+                ) from exc
             raise _tradotto(exc) from exc
-        # Non si arriva qui finché BRT non abilita il tracking: l'endpoint
-        # risponde -57 MISSING PARAM e `_esito` alza. Quando si sbloccherà,
-        # la traduzione dei campi va scritta sulla risposta vera, non su
-        # quella immaginata leggendo lo schema.
-        raise CorriereError(
-            "Tracking BRT non ancora disponibile: l'endpoint risponde -57 MISSING PARAM, "
-            "in attesa di chiarimento da BRT"
-        )
+        return _tracciamento(risposta)
