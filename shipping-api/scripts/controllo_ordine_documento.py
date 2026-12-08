@@ -37,13 +37,25 @@ with db.get_connection() as conn:
     categorie = collections.Counter()
     dettaglio = []
     for ordine, (_, iddoc, tipodoc, numdoc, data) in sorted(scelto.items()):
-        righe_ord = {r[0].strip(): (Decimal(str(r[1])), Decimal(str(r[2])))
-                     for r in conn.execute("""
+        # SOMMATE per SKU, non indicizzate: un ordine puo' avere PIU' righe con
+        # lo stesso SKU a prezzi diversi (GLI AMICI DEL GALLI ne ha tre di
+        # VP08BUST: 12 a 10,00 + 12 a 11,20 + 6 a 11,20). Indicizzando per SKU
+        # se ne teneva una sola e il confronto inventava una divergenza:
+        # falso positivo trovato il 08/12/2026 proprio sull'ordine col
+        # contrassegno vivo da 443,52 euro.
+        righe_ord = {}
+        prezzi_ord = collections.defaultdict(set)
+        for sku, qta, prezzo in conn.execute("""
             SELECT i.sku, i.quantity, i.unit_price
             FROM viscotta.order_items i JOIN viscotta.orders o ON o.id = i.order_id
             WHERE o.order_number = %s AND i.sku IS NOT NULL
-        """, (ordine,)).fetchall()}
+        """, (ordine,)).fetchall():
+            sku = sku.strip()
+            q, _ = righe_ord.get(sku, (Decimal(0), Decimal(0)))
+            righe_ord[sku] = (q + Decimal(str(qta)), Decimal(str(prezzo)))
+            prezzi_ord[sku].add(Decimal(str(prezzo)))
         righe_doc = {}
+        prezzi_doc = collections.defaultdict(set)
         extra_senza_codice = 0
         for cod, qta, prezzo in conn.execute("""
             SELECT codarticolo, qta, prezzonetto FROM easyfatt.tdocrighe
@@ -53,7 +65,25 @@ with db.get_connection() as conn:
                 if qta is not None:
                     extra_senza_codice += 1      # trasporto, contributi
                 continue
-            righe_doc[str(cod).strip()] = (Decimal(str(qta or 0)), Decimal(str(prezzo or 0)))
+            cod = str(cod).strip()
+            q, _ = righe_doc.get(cod, (Decimal(0), Decimal(0)))
+            righe_doc[cod] = (q + Decimal(str(qta or 0)), Decimal(str(prezzo or 0)))
+            prezzi_doc[cod].add(Decimal(str(prezzo or 0)))
+
+        # Le buste per gusto NON sono articoli diversi: il documento esplode
+        # il codice base in BASE_VARIANTE. Si riaggregano sul codice base,
+        # altrimenti ogni ordine con buste risulta divergente due volte (una
+        # riga mancante e una in piu').
+        riaggregate = {}
+        for cod, (q, pr) in righe_doc.items():
+            base = cod.split('_')[0]
+            if '_' in cod and base in righe_ord:
+                q0, _ = riaggregate.get(base, (Decimal(0), Decimal(0)))
+                riaggregate[base] = (q0 + q, pr)
+            else:
+                q0, _ = riaggregate.get(cod, (Decimal(0), Decimal(0)))
+                riaggregate[cod] = (q0 + q, pr)
+        righe_doc = riaggregate
 
         if not righe_ord or not righe_doc:
             categorie['senza righe confrontabili'] += 1
@@ -64,8 +94,11 @@ with db.get_connection() as conn:
         qta_div, prezzo_div = [], []
         for sku in set(righe_ord) & set(righe_doc):
             qo, po = righe_ord[sku]; qd, pd = righe_doc[sku]
-            if qo != qd: qta_div.append((sku, qo, qd))
-            elif po != pd: prezzo_div.append((sku, po, pd))
+            if qo != qd:
+                qta_div.append((sku, qo, qd))
+            elif len(prezzi_ord[sku]) == 1 and len(prezzi_doc.get(sku, {po})) == 1 and po != pd:
+                # con piu' prezzi sulla stessa riga il confronto non ha senso
+                prezzo_div.append((sku, po, pd))
 
         # --- trasformazioni NOTE, da non contare come anomalie ---
         NON_MERCE = {'SP', 'SPEX'}
