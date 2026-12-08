@@ -1036,6 +1036,70 @@ def conferma_spedizione(spedizione_id: str) -> SpedizioneResponse:
     return SpedizioneResponse(**aggiornata, contrassegno_eur=contrassegno_da_inviare)
 
 
+class RichiestaAnnullamento(BaseModel):
+    motivo: str
+
+
+@router.post("/spedizioni/{spedizione_id}/annulla", response_model=SpedizioneResponse)
+def annulla_spedizione(spedizione_id: str, body: RichiestaAnnullamento) -> SpedizioneResponse:
+    """Abbandona una spedizione già emessa, di norma perché rifatta.
+
+    QUESTA CHIAMATA PUÒ AVERE EFFETTO REALE: se il corriere permette
+    l'annullamento (BRT sì, DHL no) la spedizione viene cancellata anche
+    da lui, non solo da noi.
+
+    Da 'ritirata' non si annulla: la merce è già partita. Per BRT quel
+    confine è esatto — la filiale conferma la sera col borderò dell'autista
+    — e sbagliarlo significa credere di aver fermato un pacco che invece
+    viaggia."""
+    spedizione = db.fetch_spedizione(spedizione_id)
+    if spedizione is None:
+        raise HTTPException(status_code=404, detail=f"Spedizione {spedizione_id} non trovata")
+    if spedizione["stato"] == "ritirata":
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                "Spedizione già ritirata: la merce è partita e non si annulla dal sistema. "
+                "Va chiesto al corriere, al telefono."
+            ),
+        )
+    if spedizione["stato"] == "bozza":
+        raise HTTPException(
+            status_code=409,
+            detail="Una bozza non si annulla: si elimina (DELETE /spedizioni/{id})",
+        )
+
+    nota = body.motivo.strip()
+    if not nota:
+        raise HTTPException(status_code=422, detail="Il motivo dell'annullamento è obbligatorio")
+
+    riferimento = db.fetch_riferimento_corriere(spedizione_id)
+    if riferimento is not None and spedizione["stato"] == "confermata":
+        try:
+            corrieri.per_nome(spedizione["corriere"]).cancella(
+                riferimento_numerico=riferimento, order_number=spedizione["order_number"],
+            )
+            nota = f"{nota} — annullata anche presso {spedizione['corriere'].upper()}."
+        except corrieri.CorriereError as exc:
+            raise HTTPException(
+                status_code=502 if exc.status_code is not None else 500,
+                detail=(
+                    f"Il corriere non ha annullato la spedizione: {exc}. "
+                    "Lo stato NON è stato cambiato: se la spedizione va comunque abbandonata, "
+                    "va risolta col corriere prima."
+                ),
+            ) from exc
+    else:
+        # DHL non annulla: l'AWB resta emesso e semplicemente non si usa.
+        # È il caso di PRANDINI e ORIL, rifatte lo stesso giorno.
+        nota = (
+            f"{nota} — presso {spedizione['corriere'].upper()} la spedizione resta emessa "
+            f"e non utilizzata."
+        )
+
+    return SpedizioneResponse(**db.annulla_spedizione(spedizione_id, motivo=nota))
+
+
 @router.get("/spedizioni/{spedizione_id}/etichetta")
 def etichetta_spedizione(spedizione_id: str) -> Response:
     """PDF etichetta ufficiale DHL — solo per spedizioni 'confermata'/'ritirata'."""

@@ -25,6 +25,10 @@ const ETICHETTA_STATO: Record<string, { testo: string; classi: string }> = {
   confermata: { testo: "Confermata", classi: "bg-blue-100 text-blue-800 dark:bg-blue-950 dark:text-blue-300" },
   ritirata: { testo: "Ritirata", classi: "bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300" },
   fallita: { testo: "Fallita", classi: "bg-red-100 text-red-800 dark:bg-red-950 dark:text-red-300" },
+  // Abbandonata di proposito, quasi sempre perché rifatta: non è un errore
+  // (quello è "fallita") e non è partita. Grigio spento apposta — non deve
+  // attirare l'occhio come una cosa da fare.
+  annullata: { testo: "Annullata", classi: "bg-zinc-100 text-zinc-500 line-through dark:bg-zinc-800 dark:text-zinc-500" },
 };
 
 function formattaData(iso: string | null): string {

@@ -500,6 +500,47 @@ def fetch_riferimento_corriere(spedizione_id: str) -> int | None:
     return int(row[0]) if row and row[0] is not None else None
 
 
+# Da 'ritirata' non si torna indietro: con BRT la merce è dall'autista e la
+# filiale ha già confermato, con DHL l'AWB è in rete. Da 'bozza' si cancella
+# e basta (elimina_spedizione_bozza): annullare serve quando qualcosa di
+# reale è già stato emesso.
+STATI_ANNULLABILI = ("confermata", "fallita")
+
+
+def annulla_spedizione(spedizione_id: str, *, motivo: str) -> dict:
+    """Marca la spedizione come abbandonata di proposito.
+
+    NON è 'fallita' (nessun errore: l'abbiamo rifatta) e NON è 'ritirata'
+    (non è mai partita). Prima che questo stato esistesse queste righe
+    restavano in 'confermata' per sempre, ricomparivano a ogni "cosa c'è da
+    ritirare", e messe a 'ritirata' contavano come spedizioni reali in
+    qualunque somma di colli, pesi e costi.
+
+    `motivo` è obbligatorio e finisce in `errore`: una spedizione annullata
+    senza spiegazione, fra sei mesi, è indistinguibile da un dato sbagliato.
+    Dire QUALE spedizione l'ha sostituita è la cosa più utile da scriverci.
+    """
+    if not (motivo or "").strip():
+        raise ValueError("Una spedizione non si annulla senza motivo")
+    with get_connection() as conn:
+        row = conn.execute(
+            f"""
+            UPDATE viscotta.spedizioni
+            SET stato = 'annullata', ritirata_at = NULL, errore = %s
+            WHERE id = %s AND stato = ANY(%s)
+            RETURNING {_COLONNE_SPEDIZIONE}
+            """,
+            (motivo.strip(), spedizione_id, list(STATI_ANNULLABILI)),
+        ).fetchone()
+        conn.commit()
+    if row is None:
+        raise ValueError(
+            f"Spedizione {spedizione_id} non trovata o in uno stato non annullabile "
+            f"(annullabili: {', '.join(STATI_ANNULLABILI)})"
+        )
+    return _spedizione_da_riga(row)
+
+
 def segna_spedizione_fallita(spedizione_id: str, *, errore: str) -> None:
     """La bozza resta consultabile (stato 'fallita', non cancellata) —
     l'operatore capisce cos'è andato storto senza dover rifare tutto da

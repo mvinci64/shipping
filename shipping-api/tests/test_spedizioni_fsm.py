@@ -115,3 +115,25 @@ def test_tassativa_senza_contrassegno_passa():
 
 def test_contrassegno_sullo_standard_passa():
     assert _vieta_tassativa_con_contrassegno("N", 398.64) is None
+
+
+# ------------------------------------------------- stato 'annullata'
+
+def test_annulla_senza_motivo_rifiutato():
+    """Una spedizione annullata senza spiegazione, fra sei mesi, è
+    indistinguibile da un dato sbagliato."""
+    import pytest
+
+    from app import db
+
+    with pytest.raises(ValueError, match="senza motivo"):
+        db.annulla_spedizione("00000000-0000-0000-0000-000000000000", motivo="   ")
+
+
+def test_annullata_non_e_uno_stato_di_ritiro():
+    """'annullata' non deve finire negli elenchi di cosa c'è da ritirare né
+    nel tracking: è il motivo per cui lo stato esiste."""
+    from app import db
+
+    assert "annullata" not in db.STATI_ANNULLABILI   # non ci si rientra
+    assert set(db.STATI_ANNULLABILI) == {"confermata", "fallita"}
