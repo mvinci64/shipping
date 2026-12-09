@@ -520,3 +520,44 @@ def test_adapter_traduce_gli_errori_mantenendo_lo_status(monkeypatch):
     with pytest.raises(corrieri.CorriereError) as exc2:
         corrieri.per_nome("dhl").traccia("5096927021")
     assert exc2.value.status_code is None    # non è colpa del corriere: è nostra
+
+
+# ------------------------------------- tassativa 12:00 sospesa (09/12/2026)
+
+def _rates_con_tassativa():
+    return {"products": [
+        {"productCode": "N", "productName": "EXPRESS DOMESTIC",
+         "totalPrice": [{"currencyType": "BILLC", "price": 28.32}]},
+        {"productCode": "1", "productName": "DOM EXPRESS DOMESTIC 12:00",
+         "totalPrice": [{"currencyType": "BILLC", "price": 86.23}]},
+    ]}
+
+
+def test_anticipato_non_prende_piu_la_tassativa():
+    """La regola 'anticipato -> 12:00' è sospesa: tre tassative rispettate
+    su nove, e il supplemento orario non anticipa la giornata."""
+    from app.routers.spedizioni import _scegli_prodotto
+
+    codice, prezzo = _scegli_prodotto(_rates_con_tassativa(), None, tassativa=True)
+    assert codice == "N"
+    assert prezzo == 28.32
+
+
+def test_forzare_la_tassativa_viene_rifiutato():
+    from app.routers.spedizioni import _scegli_prodotto
+
+    with pytest.raises(HTTPException) as exc:
+        _scegli_prodotto(_rates_con_tassativa(), "1")
+    assert exc.value.status_code == 422
+    assert "sospesa" in str(exc.value.detail)
+
+
+def test_gli_altri_prodotti_restano_forzabili():
+    """Sospesa è solo la 12:00: se un giorno servisse un altro prodotto
+    disponibile per quella destinazione, deve restare possibile."""
+    from app.routers.spedizioni import _scegli_prodotto
+
+    rates = _rates_con_tassativa()
+    rates["products"].append({"productCode": "O", "productName": "DOM EXPRESS 10:30",
+                              "totalPrice": [{"currencyType": "BILLC", "price": 120.0}]})
+    assert _scegli_prodotto(rates, "O")[0] == "O"

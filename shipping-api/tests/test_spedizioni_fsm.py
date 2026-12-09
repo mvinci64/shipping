@@ -58,17 +58,27 @@ def test_scegli_prodotto_default_express_domestic_non_il_primo():
     assert _scegli_prodotto(_RATES_CREMONA) == ("N", 67.55)
 
 
-def test_scegli_prodotto_tassativa_12():
-    """Consegna tassativa entro mezzogiorno (richiesta 26/11/2026)."""
-    assert _scegli_prodotto(_RATES_CREMONA, "1") == ("1", 86.23)
+def test_scegli_prodotto_tassativa_12_sospesa():
+    """Fino al 09/12/2026 questo test asseriva che forzare "1" dava la
+    tassativa a 86,23. Adesso quel prodotto è sospeso e la chiamata viene
+    rifiutata con un messaggio che dice perché — non con un errore
+    generico: chi la chiede deve leggere che su nove ne sono arrivate tre."""
+    with pytest.raises(HTTPException) as exc:
+        _scegli_prodotto(_RATES_CREMONA, "1")
+    assert exc.value.status_code == 422
+    assert "sospesa" in str(exc.value.detail)
 
 
 def test_scegli_prodotto_non_disponibile_sulla_localita_solleva_422():
-    """La tassativa non è servita su tutte le località: meglio un 422 con
-    l'elenco dei prodotti validi che un 404 di DHL alla conferma."""
+    """Un prodotto non servito su quella località va rifiutato qui con
+    l'elenco dei validi, meglio che un 404 di DHL alla conferma.
+
+    Il caso si provava con la tassativa "1"; da quando è sospesa viene
+    rifiutata prima, quindi il controllo di disponibilità si prova con un
+    altro servizio a orario."""
     solo_standard = {"products": [_RATES_CREMONA["products"][2]]}
     with pytest.raises(HTTPException) as exc:
-        _scegli_prodotto(solo_standard, "1")
+        _scegli_prodotto(solo_standard, "O")
     assert exc.value.status_code == 422
     assert "N (EXPRESS DOMESTIC)" in exc.value.detail
 
@@ -79,8 +89,12 @@ def test_scegli_prodotto_non_disponibile_sulla_localita_solleva_422():
 from app.routers.spedizioni import _vieta_tassativa_con_contrassegno
 
 
-def test_anticipato_prende_la_tassativa_se_il_cap_la_serve():
-    assert _scegli_prodotto(_RATES_CREMONA, None, tassativa=True) == ("1", 86.23)
+def test_anticipato_non_prende_piu_la_tassativa_perche_sospesa():
+    """Fino al 09/12/2026 questo test asseriva ("1", 86.23): il bonifico
+    anticipato "si premiava" con la consegna entro mezzogiorno. Il titolare
+    l'ha sospesa — tre tassative rispettate su nove — e adesso esce lo
+    standard, che su Cremona costa anche 18,68 € in meno."""
+    assert _scegli_prodotto(_RATES_CREMONA, None, tassativa=True) == ("N", 67.55)
 
 
 def test_anticipato_torna_allo_standard_se_il_cap_non_serve_la_tassativa():

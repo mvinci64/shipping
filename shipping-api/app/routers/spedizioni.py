@@ -306,10 +306,21 @@ def _quota(destinatario: dict, pesi_kg: list[float], data_iso: str,
         ) from exc
 
 
-# Prodotto DHL per la consegna TASSATIVA entro mezzogiorno. DHL ne offre
-# anche altri a orario (O = 10:30, I = 9:00) ma più cari: il 12:00 è quello
-# che il titolare ha scelto come standard per le tassative (28/11/2026).
+# Prodotto DHL per la consegna TASSATIVA entro mezzogiorno.
+#
+# SOSPESO dal 09/12/2026 per decisione del titolare: "è stato un fallimento
+# totale, spediamo tutto N, andava meglio". Il dato gli dà ragione — delle
+# nove tassative 12:00 emesse ne sono state rispettate TRE, con 449,84 € di
+# trasporto di cui ~110,64 € di solo supplemento orario, e STELMOKA è
+# arrivata in ritardo nonostante il servizio garantito. Più in generale: i
+# servizi a orario spostano l'ora dentro la giornata, non la giornata — ce
+# l'ha confermato BRT (07/12) parlando dei propri, e vale anche per DHL.
+#
+# Non è cancellato ma sospeso: per riattivarlo basta rimettere
+# TASSATIVA_SOSPESA = False. La costante del prodotto resta perché serve a
+# riconoscere e rifiutare le bozze vecchie ancora in piedi.
 PRODOTTO_TASSATIVA = "1"
+TASSATIVA_SOSPESA = True
 
 
 def _scegli_prodotto(
@@ -332,6 +343,15 @@ def _scegli_prodotto(
     prodotti = risposta_dhl.get("products", [])
     if not prodotti:
         raise HTTPException(status_code=502, detail="MyDHL API non ha restituito nessun prodotto")
+    if product_code == PRODOTTO_TASSATIVA and TASSATIVA_SOSPESA:
+        raise HTTPException(
+            status_code=422,
+            detail=(
+                f"Consegna tassativa 12:00 (prodotto {PRODOTTO_TASSATIVA}) sospesa dal 09/12/2026: "
+                "su nove spedizioni ne sono state rispettate tre, e il supplemento orario non ha "
+                "anticipato la giornata di consegna. Usare lo standard N."
+            ),
+        )
     if product_code:
         scelto = next((p for p in prodotti if p["productCode"] == product_code), None)
         if scelto is None:
@@ -343,11 +363,10 @@ def _scegli_prodotto(
                     f"Disponibili: {disponibili}"
                 ),
             )
-    elif tassativa:
-        # Regola del titolare (28/11/2026): chi paga con bonifico anticipato
-        # "si premia" con la consegna entro mezzogiorno, dove c'è. Se il CAP
-        # non la serve non è un errore: si torna allo standard, perché la
-        # tassativa è un regalo e non un impegno preso col cliente.
+    elif tassativa and not TASSATIVA_SOSPESA:
+        # Regola del titolare (28/11/2026), SOSPESA dal 09/12: chi pagava con
+        # bonifico anticipato "si premiava" con la consegna entro mezzogiorno
+        # dove c'era. Vedi TASSATIVA_SOSPESA per il motivo.
         scelto = next(
             (p for p in prodotti if p["productCode"] == PRODOTTO_TASSATIVA),
             next((p for p in prodotti if p["productName"] == "EXPRESS DOMESTIC"), prodotti[0]),
@@ -556,11 +575,12 @@ def crea_bozza_spedizione(
     contrassegno della bozza sono quelli di tutti gli ordini insieme.
     Vedi _valida_consolidamento per i controlli applicati.
 
-    product_code: forza un prodotto DHL. Senza, il prodotto lo scegle la
-    regola del titolare (28/11/2026): **contrassegno -> standard "N"**,
-    **anticipato -> tassativa 12:00 ("1") dove il CAP la serve**, perché
-    la consegna entro mezzogiorno è il "premio" per chi paga in anticipo e
-    perché DHL non offre il contrassegno sul prodotto della tassativa. Il prodotto va deciso ALLA CREAZIONE: una volta emesso
+    product_code: forza un prodotto DHL. Senza, esce sempre lo **standard
+    "N"**: dal 09/12/2026 la tassativa 12:00 è SOSPESA (vedi
+    TASSATIVA_SOSPESA) e forzare il prodotto "1" viene rifiutato con 422.
+    Fino ad allora valeva la regola del titolare del 28/11: contrassegno ->
+    "N", anticipato -> tassativa dove il CAP la serviva. Il prodotto va
+    deciso ALLA CREAZIONE: una volta emesso
     l'AWB non si cambia più né via API né dal portale — serve l'intervento
     del referente DHL (indicazione DHL del 26/11/2026). Vedi
     _scegli_prodotto per i codici validi per destinazione."""
