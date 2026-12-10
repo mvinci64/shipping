@@ -88,6 +88,13 @@ class Corriere:
 
     nome: str
 
+    # True se il corriere non assegna un identificativo proprio al momento
+    # della creazione e va ritrovato con un riferimento NOSTRO. DHL dà
+    # l'AWB e non ne ha bisogno; BRT sì, ed è l'unica chiave con cui la
+    # spedizione si cancella. Chi lo dichiara qui ottiene che il
+    # riferimento venga allocato e salvato PRIMA della creazione.
+    richiede_riferimento: bool = False
+
     def quota(self, dest: Destinazione, pesi_kg: list[float], data_iso: str) -> dict:
         """Prezzi e servizi disponibili per quella destinazione e quel peso,
         senza creare niente. Ritorna ancora il payload grezzo del fornitore:

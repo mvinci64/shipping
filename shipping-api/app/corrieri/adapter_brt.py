@@ -164,6 +164,7 @@ def _tracciamento(risposta: dict) -> Tracciamento:
 
 class CorriereBRT(Corriere):
     nome = "brt"
+    richiede_riferimento = True
 
     def quota(self, dest: Destinazione, pesi_kg: list[float], data_iso: str) -> dict:
         """Instradamento, non quotazione: BRT non espone prezzi. `products`

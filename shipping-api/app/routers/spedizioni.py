@@ -564,6 +564,7 @@ def crea_bozza_spedizione(
     colli_dichiarati: list[ColloDichiarato] | None = None,
     product_code: str | None = None,
     contrassegno_eur: float | None = None,
+    corriere: str = corrieri.CORRIERE_DEFAULT,
 ) -> SpedizioneResponse:
     """Crea la bozza (stato 'bozza'): quota via /rates e salva su DB.
     Nessuna chiamata DHL con effetto reale — solo /rates, come /valida.
@@ -583,7 +584,36 @@ def crea_bozza_spedizione(
     deciso ALLA CREAZIONE: una volta emesso
     l'AWB non si cambia più né via API né dal portale — serve l'intervento
     del referente DHL (indicazione DHL del 26/11/2026). Vedi
-    _scegli_prodotto per i codici validi per destinazione."""
+    _scegli_prodotto per i codici validi per destinazione.
+
+    corriere: 'dhl' o 'brt', scelto **spedizione per spedizione**
+    dall'operatore (decisione del titolare, 10/12/2026). Non c'è una regola
+    automatica per destinazione, e per ora non può esserci: di BRT
+    conosciamo una spedizione sola e **nessuna tariffa** — l'API non espone
+    prezzi, quindi una bozza BRT nasce senza prezzo stimato. Scegliere con
+    un numero da una parte e niente dall'altra è una scelta informata a
+    metà, ed è meglio che l'operatore lo veda invece che una regola decida
+    per lui.
+
+    Le due differenze che l'operatore deve conoscere al momento di
+    scegliere: con BRT il **ritiro va prenotato a mano** sul sito (niente
+    giro fisso, decisione del 08/12), quindi serve un giorno in più; in
+    compenso una spedizione BRT si **annulla** finché la merce è da noi,
+    mentre l'AWB DHL è irreversibile appena emesso."""
+    # Validazione d'ingresso prima di qualunque lettura dal DB: un corriere
+    # inesistente o un prodotto chiesto al corriere sbagliato sono errori di
+    # chi chiama, e non devono costare una query.
+    try:
+        corriere = corrieri.per_nome(corriere).nome
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    if corriere != "dhl" and product_code:
+        raise HTTPException(
+            status_code=422,
+            detail=f"Il corriere {corriere} non ha prodotti selezionabili: "
+                   "il servizio è sempre lo standard",
+        )
+
     aggregati = ordini_aggregati or []
     if aggregati:
         _valida_consolidamento(order_number, aggregati)
@@ -611,13 +641,23 @@ def crea_bozza_spedizione(
                    "si usa payment_advance_discount sull'ordine, non un contrassegno a zero",
         )
     contrassegno = contrassegno_eur or _contrassegno_totale(tutti_gli_ordini)
-    _vieta_tassativa_con_contrassegno(product_code, contrassegno)
-    risposta_dhl = _quota(destinatario, pesi_kg, _prossima_data_spedizione())
-    product_code, prezzo = _scegli_prodotto(
-        risposta_dhl, product_code, tassativa=contrassegno is None,
-    )
+    if corriere == "dhl":
+        _vieta_tassativa_con_contrassegno(product_code, contrassegno)
+        risposta = _quota(destinatario, pesi_kg, _prossima_data_spedizione(), corriere)
+        product_code, prezzo = _scegli_prodotto(
+            risposta, product_code, tassativa=contrassegno is None,
+        )
+    else:
+        # I "prodotti" sono un concetto DHL: su BRT il servizio è sempre lo
+        # standard (i loro a orario costano fino al +50% e non anticipano
+        # la giornata — detto da BRT il 07/12). La quotazione si chiama
+        # lo stesso perché valida la destinazione: un CAP sbagliato va
+        # scoperto adesso, non quando l'etichetta è già stampata.
+        _quota(destinatario, pesi_kg, _prossima_data_spedizione(), corriere)
+        product_code, prezzo = None, None
+
     bozza = db.crea_spedizione_bozza(
-        order_number=order_number, corriere="dhl", product_code=product_code,
+        order_number=order_number, corriere=corriere, product_code=product_code,
         pesi_scatoloni_kg=pesi_kg, prezzo_stimato_eur=prezzo,
         ordini_aggregati=aggregati, colli_dichiarati=dichiarati,
         contrassegno_forzato_eur=contrassegno_eur,
@@ -1019,8 +1059,18 @@ def conferma_spedizione(spedizione_id: str) -> SpedizioneResponse:
         spedizione["contrassegno_forzato_eur"] or _contrassegno_totale(ordini_spedizione)
     )
     _vieta_tassativa_con_contrassegno(spedizione["product_code"], contrassegno_da_inviare)
+    adapter = corrieri.per_nome(spedizione["corriere"])
+    # Allocato e salvato PRIMA della chiamata: se la creazione si perde a
+    # metà — rete caduta, risposta mai arrivata — con un riferimento già
+    # nostro possiamo chiedere al corriere di cancellare e scoprire se
+    # qualcosa era nato. Allocandolo dopo, resterebbe una spedizione
+    # fantasma non più annullabile.
+    riferimento = (
+        db.assegna_riferimento_corriere(spedizione_id)
+        if adapter.richiede_riferimento else None
+    )
     try:
-        emissione = corrieri.per_nome(spedizione["corriere"]).crea(
+        emissione = adapter.crea(
             order_number=spedizione["order_number"],
             product_code=spedizione["product_code"],
             dest=_destinazione_corriere({**destinatario, "nome": nome_anagrafico}),
@@ -1033,6 +1083,7 @@ def conferma_spedizione(spedizione_id: str) -> SpedizioneResponse:
             # Ogni collo porta il riferimento del proprio ordine (allineato
             # ai pesi dal controllo qui sopra).
             riferimenti_colli=riferimenti_colli,
+            riferimento_numerico=riferimento,
         )
     except corrieri.CorriereError as exc:
         db.segna_spedizione_fallita(spedizione_id, errore=str(exc))
@@ -1140,10 +1191,20 @@ def etichetta_spedizione(spedizione_id: str) -> Response:
 
 @router.post("/spedizioni/{spedizione_id}/pickup", response_model=SpedizioneResponse)
 def richiedi_pickup_spedizione(spedizione_id: str, data_pickup: datetime.date | None = None) -> SpedizioneResponse:
-    """confermata -> ritirata. QUESTA CHIAMATA HA EFFETTO REALE: prenota
-    il ritiro vero presso il corriere. data_pickup di default
-    domani (i ritiri lo stesso giorno spesso non sono più prenotabili
-    dopo il cutoff — vedi pickupCapabilities in /rates)."""
+    """confermata -> ritirata. data_pickup di default domani (i ritiri lo
+    stesso giorno spesso non sono più prenotabili dopo il cutoff — vedi
+    pickupCapabilities in /rates).
+
+    **Con DHL ha effetto reale**: prenota il ritiro vero e restituisce il
+    riferimento. **Con BRT no**: il ritiro si prenota a mano sul sito
+    (niente giro fisso, decisione del titolare 08/12/2026) e qui non si
+    chiama niente — `dispatch_confirmation_number` resta vuoto.
+
+    Per BRT questo passaggio conta comunque, anzi più che per DHL: è il
+    **punto di non ritorno**. Finché la spedizione è 'confermata' si
+    annulla; da 'ritirata' la merce è dall'autista e la filiale la
+    confermerà la sera col borderò. Registrarlo quando la merce non è
+    ancora uscita significa perdere la possibilità di annullarla."""
     spedizione = db.fetch_spedizione(spedizione_id)
     if spedizione is None:
         raise HTTPException(status_code=404, detail=f"Spedizione {spedizione_id} non trovata")

@@ -424,3 +424,32 @@ def test_tracking_con_un_solo_evento(monkeypatch):
     }))
     t = CorriereBRT().traccia("x")
     assert len(t.eventi) == 1 and t.eventi[0].descrizione == "PARTITA"
+
+
+# ------------------------------- scelta del corriere per spedizione
+
+def test_corriere_sconosciuto_rifiutato():
+    with pytest.raises(ValueError, match="non riconosciuto"):
+        per_nome("bartolini")
+
+
+def test_solo_brt_chiede_un_riferimento_nostro():
+    """DHL assegna l'AWB e non ha bisogno di niente da noi; BRT sì, ed è
+    l'unica chiave con cui la spedizione si cancella. Lo dichiara
+    l'adapter, così il router non ha casi speciali per nome."""
+    assert per_nome("brt").richiede_riferimento is True
+    assert per_nome("dhl").richiede_riferimento is False
+
+
+def test_bozza_brt_rifiuta_il_product_code():
+    """I prodotti sono un concetto DHL: su BRT il servizio è sempre lo
+    standard, e chi passa un prodotto sta ragionando col corriere
+    sbagliato."""
+    from fastapi import HTTPException
+
+    from app.routers import spedizioni as R
+
+    with pytest.raises(HTTPException) as exc:
+        R.crea_bozza_spedizione(order_number="X", product_code="N", corriere="brt")
+    assert exc.value.status_code == 422
+    assert "prodotti selezionabili" in str(exc.value.detail)
