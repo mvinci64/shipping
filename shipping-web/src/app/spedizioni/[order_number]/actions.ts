@@ -15,13 +15,21 @@ function messaggioErrore(error: unknown): string {
   return "Errore sconosciuto";
 }
 
-// Nessun effetto reale: solo quotazione (/rates) e salvataggio in stato
-// 'bozza' — vedi shipping-api/app/routers/spedizioni.py.
+// Nessun effetto reale: solo quotazione e salvataggio in stato 'bozza' —
+// vedi shipping-api/app/routers/spedizioni.py.
+//
+// Il corriere arriva dal form e si sceglie spedizione per spedizione
+// (decisione del titolare, 10/12/2026): non c'è una regola automatica per
+// destinazione, e per ora non potrebbe esserci perché di BRT non abbiamo
+// né tariffa né transiti misurati. Se il campo manca si resta su DHL, che
+// è il default anche lato API.
 export async function creaBozzaAction(
-  orderNumber: string, _prev: StatoAzione, _formData: FormData,
+  orderNumber: string, _prev: StatoAzione, formData: FormData,
 ): Promise<StatoAzione> {
+  const scelto = formData.get("corriere");
+  const corriere = typeof scelto === "string" && scelto ? scelto : "dhl";
   const { error } = await shippingClient.POST("/spedizioni", {
-    params: { query: { order_number: orderNumber } },
+    params: { query: { order_number: orderNumber, corriere } },
   });
   if (error) return { errore: messaggioErrore(error) };
   revalidatePath(`/spedizioni/${orderNumber}`);

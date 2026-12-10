@@ -374,14 +374,30 @@ export interface paths {
          *     contrassegno della bozza sono quelli di tutti gli ordini insieme.
          *     Vedi _valida_consolidamento per i controlli applicati.
          *
-         *     product_code: forza un prodotto DHL. Senza, il prodotto lo scegle la
-         *     regola del titolare (28/11/2026): **contrassegno -> standard "N"**,
-         *     **anticipato -> tassativa 12:00 ("1") dove il CAP la serve**, perché
-         *     la consegna entro mezzogiorno è il "premio" per chi paga in anticipo e
-         *     perché DHL non offre il contrassegno sul prodotto della tassativa. Il prodotto va deciso ALLA CREAZIONE: una volta emesso
+         *     product_code: forza un prodotto DHL. Senza, esce sempre lo **standard
+         *     "N"**: dal 09/12/2026 la tassativa 12:00 è SOSPESA (vedi
+         *     TASSATIVA_SOSPESA) e forzare il prodotto "1" viene rifiutato con 422.
+         *     Fino ad allora valeva la regola del titolare del 28/11: contrassegno ->
+         *     "N", anticipato -> tassativa dove il CAP la serviva. Il prodotto va
+         *     deciso ALLA CREAZIONE: una volta emesso
          *     l'AWB non si cambia più né via API né dal portale — serve l'intervento
          *     del referente DHL (indicazione DHL del 26/11/2026). Vedi
          *     _scegli_prodotto per i codici validi per destinazione.
+         *
+         *     corriere: 'dhl' o 'brt', scelto **spedizione per spedizione**
+         *     dall'operatore (decisione del titolare, 10/12/2026). Non c'è una regola
+         *     automatica per destinazione, e per ora non può esserci: di BRT
+         *     conosciamo una spedizione sola e **nessuna tariffa** — l'API non espone
+         *     prezzi, quindi una bozza BRT nasce senza prezzo stimato. Scegliere con
+         *     un numero da una parte e niente dall'altra è una scelta informata a
+         *     metà, ed è meglio che l'operatore lo veda invece che una regola decida
+         *     per lui.
+         *
+         *     Le due differenze che l'operatore deve conoscere al momento di
+         *     scegliere: con BRT il **ritiro va prenotato a mano** sul sito (niente
+         *     giro fisso, decisione del 08/12), quindi serve un giorno in più; in
+         *     compenso una spedizione BRT si **annulla** finché la merce è da noi,
+         *     mentre l'AWB DHL è irreversibile appena emesso.
          */
         post: operations["crea_bozza_spedizione_spedizioni_post"];
         delete?: never;
@@ -588,7 +604,7 @@ export interface paths {
         /**
          * Conferma Spedizione
          * @description bozza -> confermata. QUESTA CHIAMATA HA EFFETTO REALE: crea la
-         *     spedizione DHL vera con relativo costo (dhl.crea_spedizione). Va
+         *     spedizione vera presso il corriere, con relativo costo. Va
          *     invocata solo dopo controllo umano della bozza (GET /spedizioni/{id}).
          *
          *     Gate: rifiuta (409) se il reparto non ha ancora scansionato tutti i
@@ -602,6 +618,35 @@ export interface paths {
          *     — vedi db.segna_spedizione_fallita, non ha effetto lato DHL.
          */
         post: operations["conferma_spedizione_spedizioni__spedizione_id__conferma_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/spedizioni/{spedizione_id}/annulla": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Annulla Spedizione
+         * @description Abbandona una spedizione già emessa, di norma perché rifatta.
+         *
+         *     QUESTA CHIAMATA PUÒ AVERE EFFETTO REALE: se il corriere permette
+         *     l'annullamento (BRT sì, DHL no) la spedizione viene cancellata anche
+         *     da lui, non solo da noi.
+         *
+         *     Da 'ritirata' non si annulla: la merce è già partita. Per BRT quel
+         *     confine è esatto — la filiale conferma la sera col borderò dell'autista
+         *     — e sbagliarlo significa credere di aver fermato un pacco che invece
+         *     viaggia.
+         */
+        post: operations["annulla_spedizione_spedizioni__spedizione_id__annulla_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -639,10 +684,20 @@ export interface paths {
         put?: never;
         /**
          * Richiedi Pickup Spedizione
-         * @description confermata -> ritirata. QUESTA CHIAMATA HA EFFETTO REALE: prenota
-         *     il ritiro DHL vero (dhl.richiedi_pickup). data_pickup di default
-         *     domani (i ritiri lo stesso giorno spesso non sono più prenotabili
-         *     dopo il cutoff — vedi pickupCapabilities in /rates).
+         * @description confermata -> ritirata. data_pickup di default domani (i ritiri lo
+         *     stesso giorno spesso non sono più prenotabili dopo il cutoff — vedi
+         *     pickupCapabilities in /rates).
+         *
+         *     **Con DHL ha effetto reale**: prenota il ritiro vero e restituisce il
+         *     riferimento. **Con BRT no**: il ritiro si prenota a mano sul sito
+         *     (niente giro fisso, decisione del titolare 08/12/2026) e qui non si
+         *     chiama niente — `dispatch_confirmation_number` resta vuoto.
+         *
+         *     Per BRT questo passaggio conta comunque, anzi più che per DHL: è il
+         *     **punto di non ritorno**. Finché la spedizione è 'confermata' si
+         *     annulla; da 'ritirata' la merce è dall'autista e la filiale la
+         *     confermerà la sera col borderò. Registrarlo quando la merce non è
+         *     ancora uscita significa perdere la possibilità di annullarla.
          */
         post: operations["richiedi_pickup_spedizione_spedizioni__spedizione_id__pickup_post"];
         delete?: never;
@@ -869,6 +924,11 @@ export interface components {
             qta: number;
             /** Pezzi Considerati */
             pezzi_considerati: number;
+        };
+        /** RichiestaAnnullamento */
+        RichiestaAnnullamento: {
+            /** Motivo */
+            motivo: string;
         };
         /** RichiestaCartonizzazione */
         RichiestaCartonizzazione: {
@@ -1674,6 +1734,7 @@ export interface operations {
                 order_number: string;
                 product_code?: string | null;
                 contrassegno_eur?: number | null;
+                corriere?: string;
             };
             header?: never;
             path?: never;
@@ -1969,6 +2030,41 @@ export interface operations {
             cookie?: never;
         };
         requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SpedizioneResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    annulla_spedizione_spedizioni__spedizione_id__annulla_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spedizione_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RichiestaAnnullamento"];
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {

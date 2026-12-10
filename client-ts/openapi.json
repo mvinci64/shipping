@@ -714,7 +714,7 @@
     "/spedizioni": {
       "post": {
         "summary": "Crea Bozza Spedizione",
-        "description": "Crea la bozza (stato 'bozza'): quota via /rates e salva su DB.\nNessuna chiamata DHL con effetto reale — solo /rates, come /valida.\n\nordini_aggregati: altri ordini dello STESSO cliente e con la STESSA\ndata di consegna da spedire in un'unica spedizione DHL (un collo\nfisico, un'etichetta, un ritiro) — caso reale STREGATE TEA SHOP con\ndue ordini separati, 21/10/2026. order_number fa da capofila; pesi e\ncontrassegno della bozza sono quelli di tutti gli ordini insieme.\nVedi _valida_consolidamento per i controlli applicati.\n\nproduct_code: forza un prodotto DHL. Senza, il prodotto lo scegle la\nregola del titolare (28/11/2026): **contrassegno -> standard \"N\"**,\n**anticipato -> tassativa 12:00 (\"1\") dove il CAP la serve**, perché\nla consegna entro mezzogiorno è il \"premio\" per chi paga in anticipo e\nperché DHL non offre il contrassegno sul prodotto della tassativa. Il prodotto va deciso ALLA CREAZIONE: una volta emesso\nl'AWB non si cambia più né via API né dal portale — serve l'intervento\ndel referente DHL (indicazione DHL del 26/11/2026). Vedi\n_scegli_prodotto per i codici validi per destinazione.",
+        "description": "Crea la bozza (stato 'bozza'): quota via /rates e salva su DB.\nNessuna chiamata DHL con effetto reale — solo /rates, come /valida.\n\nordini_aggregati: altri ordini dello STESSO cliente e con la STESSA\ndata di consegna da spedire in un'unica spedizione DHL (un collo\nfisico, un'etichetta, un ritiro) — caso reale STREGATE TEA SHOP con\ndue ordini separati, 21/10/2026. order_number fa da capofila; pesi e\ncontrassegno della bozza sono quelli di tutti gli ordini insieme.\nVedi _valida_consolidamento per i controlli applicati.\n\nproduct_code: forza un prodotto DHL. Senza, esce sempre lo **standard\n\"N\"**: dal 09/12/2026 la tassativa 12:00 è SOSPESA (vedi\nTASSATIVA_SOSPESA) e forzare il prodotto \"1\" viene rifiutato con 422.\nFino ad allora valeva la regola del titolare del 28/11: contrassegno ->\n\"N\", anticipato -> tassativa dove il CAP la serviva. Il prodotto va\ndeciso ALLA CREAZIONE: una volta emesso\nl'AWB non si cambia più né via API né dal portale — serve l'intervento\ndel referente DHL (indicazione DHL del 26/11/2026). Vedi\n_scegli_prodotto per i codici validi per destinazione.\n\ncorriere: 'dhl' o 'brt', scelto **spedizione per spedizione**\ndall'operatore (decisione del titolare, 10/12/2026). Non c'è una regola\nautomatica per destinazione, e per ora non può esserci: di BRT\nconosciamo una spedizione sola e **nessuna tariffa** — l'API non espone\nprezzi, quindi una bozza BRT nasce senza prezzo stimato. Scegliere con\nun numero da una parte e niente dall'altra è una scelta informata a\nmetà, ed è meglio che l'operatore lo veda invece che una regola decida\nper lui.\n\nLe due differenze che l'operatore deve conoscere al momento di\nscegliere: con BRT il **ritiro va prenotato a mano** sul sito (niente\ngiro fisso, decisione del 08/12), quindi serve un giorno in più; in\ncompenso una spedizione BRT si **annulla** finché la merce è da noi,\nmentre l'AWB DHL è irreversibile appena emesso.",
         "operationId": "crea_bozza_spedizione_spedizioni_post",
         "parameters": [
           {
@@ -756,6 +756,16 @@
                 }
               ],
               "title": "Contrassegno Eur"
+            }
+          },
+          {
+            "name": "corriere",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "dhl",
+              "title": "Corriere"
             }
           }
         ],
@@ -1209,7 +1219,7 @@
     "/spedizioni/{spedizione_id}/conferma": {
       "post": {
         "summary": "Conferma Spedizione",
-        "description": "bozza -> confermata. QUESTA CHIAMATA HA EFFETTO REALE: crea la\nspedizione DHL vera con relativo costo (dhl.crea_spedizione). Va\ninvocata solo dopo controllo umano della bozza (GET /spedizioni/{id}).\n\nGate: rifiuta (409) se il reparto non ha ancora scansionato tutti i\ncolli dell'ordine (vedi POST /cartonizzazioni/colli/conferma) — senza\nquesto controllo si potrebbe confermare (costo reale, ritiro reale)\nuna spedizione con uno scatolone ancora aperto sul tavolo.\n\nAccetta anche stato 'fallita' (non solo 'bozza'): un tentativo\nprecedente può fallire per un motivo nel frattempo corretto (es. dati\ndestinatario) senza che sia mai stata creata una spedizione DHL reale\n— vedi db.segna_spedizione_fallita, non ha effetto lato DHL.",
+        "description": "bozza -> confermata. QUESTA CHIAMATA HA EFFETTO REALE: crea la\nspedizione vera presso il corriere, con relativo costo. Va\ninvocata solo dopo controllo umano della bozza (GET /spedizioni/{id}).\n\nGate: rifiuta (409) se il reparto non ha ancora scansionato tutti i\ncolli dell'ordine (vedi POST /cartonizzazioni/colli/conferma) — senza\nquesto controllo si potrebbe confermare (costo reale, ritiro reale)\nuna spedizione con uno scatolone ancora aperto sul tavolo.\n\nAccetta anche stato 'fallita' (non solo 'bozza'): un tentativo\nprecedente può fallire per un motivo nel frattempo corretto (es. dati\ndestinatario) senza che sia mai stata creata una spedizione DHL reale\n— vedi db.segna_spedizione_fallita, non ha effetto lato DHL.",
         "operationId": "conferma_spedizione_spedizioni__spedizione_id__conferma_post",
         "parameters": [
           {
@@ -1222,6 +1232,56 @@
             }
           }
         ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SpedizioneResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/spedizioni/{spedizione_id}/annulla": {
+      "post": {
+        "summary": "Annulla Spedizione",
+        "description": "Abbandona una spedizione già emessa, di norma perché rifatta.\n\nQUESTA CHIAMATA PUÒ AVERE EFFETTO REALE: se il corriere permette\nl'annullamento (BRT sì, DHL no) la spedizione viene cancellata anche\nda lui, non solo da noi.\n\nDa 'ritirata' non si annulla: la merce è già partita. Per BRT quel\nconfine è esatto — la filiale conferma la sera col borderò dell'autista\n— e sbagliarlo significa credere di aver fermato un pacco che invece\nviaggia.",
+        "operationId": "annulla_spedizione_spedizioni__spedizione_id__annulla_post",
+        "parameters": [
+          {
+            "name": "spedizione_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Spedizione Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RichiestaAnnullamento"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "Successful Response",
@@ -1287,7 +1347,7 @@
     "/spedizioni/{spedizione_id}/pickup": {
       "post": {
         "summary": "Richiedi Pickup Spedizione",
-        "description": "confermata -> ritirata. QUESTA CHIAMATA HA EFFETTO REALE: prenota\nil ritiro DHL vero (dhl.richiedi_pickup). data_pickup di default\ndomani (i ritiri lo stesso giorno spesso non sono più prenotabili\ndopo il cutoff — vedi pickupCapabilities in /rates).",
+        "description": "confermata -> ritirata. data_pickup di default domani (i ritiri lo\nstesso giorno spesso non sono più prenotabili dopo il cutoff — vedi\npickupCapabilities in /rates).\n\n**Con DHL ha effetto reale**: prenota il ritiro vero e restituisce il\nriferimento. **Con BRT no**: il ritiro si prenota a mano sul sito\n(niente giro fisso, decisione del titolare 08/12/2026) e qui non si\nchiama niente — `dispatch_confirmation_number` resta vuoto.\n\nPer BRT questo passaggio conta comunque, anzi più che per DHL: è il\n**punto di non ritorno**. Finché la spedizione è 'confermata' si\nannulla; da 'ritirata' la merce è dall'autista e la filiale la\nconfermerà la sera col borderò. Registrarlo quando la merce non è\nancora uscita significa perdere la possibilità di annullarla.",
         "operationId": "richiedi_pickup_spedizione_spedizioni__spedizione_id__pickup_post",
         "parameters": [
           {
@@ -1852,6 +1912,19 @@
         ],
         "title": "QuantitaFrazionaria",
         "description": "Riga d'ordine con quantità non intera: la frazione è stata troncata,\nquindi NON è imballata né pesata — vedi cartonize.cartonize_order."
+      },
+      "RichiestaAnnullamento": {
+        "properties": {
+          "motivo": {
+            "type": "string",
+            "title": "Motivo"
+          }
+        },
+        "type": "object",
+        "required": [
+          "motivo"
+        ],
+        "title": "RichiestaAnnullamento"
       },
       "RichiestaCartonizzazione": {
         "properties": {

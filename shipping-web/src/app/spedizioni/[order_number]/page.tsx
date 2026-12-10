@@ -160,13 +160,46 @@ export default async function DettaglioSpedizione({
             <div className="mt-3 flex flex-col gap-4">
               <div>
                 <p className="mb-2 text-xs text-zinc-600 dark:text-zinc-400">
-                  Nessuna bozza ancora. Creare la bozza quota via DHL /rates — nessun effetto reale.
+                  Nessuna bozza ancora. Creare la bozza quota il corriere — nessun effetto reale.
                 </p>
                 <AzioneForm
                   action={creaBozzaAction.bind(null, order_number)}
                   etichetta="Crea bozza"
                   classi="bg-zinc-900 text-white hover:bg-zinc-700 dark:bg-zinc-100 dark:text-zinc-900 dark:hover:bg-zinc-300"
-                />
+                >
+                  {/* Il corriere si sceglie qui, spedizione per spedizione:
+                      non c'è una regola automatica per destinazione perché
+                      di BRT non abbiamo ancora né tariffa né transiti
+                      misurati. Le due righe sotto ogni opzione sono quello
+                      che serve davvero per decidere — non il nome del
+                      corriere, ma cosa si guadagna e cosa si perde. */}
+                  <fieldset className="mb-2 flex flex-col gap-2">
+                    <legend className="mb-1 text-xs font-medium text-zinc-900 dark:text-zinc-100">
+                      Corriere
+                    </legend>
+                    <label className="flex cursor-pointer items-start gap-2 rounded border border-zinc-200 p-2 text-xs has-[:checked]:border-zinc-900 dark:border-zinc-800 dark:has-[:checked]:border-zinc-100">
+                      <input type="radio" name="corriere" value="dhl" defaultChecked className="mt-0.5" />
+                      <span>
+                        <span className="font-medium text-zinc-900 dark:text-zinc-100">DHL Express</span>
+                        <span className="block text-zinc-600 dark:text-zinc-400">
+                          Prezzo stimato subito, ritiro prenotabile dal sistema. L&apos;etichetta
+                          però è irreversibile: emessa, non si annulla più.
+                        </span>
+                      </span>
+                    </label>
+                    <label className="flex cursor-pointer items-start gap-2 rounded border border-zinc-200 p-2 text-xs has-[:checked]:border-zinc-900 dark:border-zinc-800 dark:has-[:checked]:border-zinc-100">
+                      <input type="radio" name="corriere" value="brt" className="mt-0.5" />
+                      <span>
+                        <span className="font-medium text-zinc-900 dark:text-zinc-100">BRT</span>
+                        <span className="block text-zinc-600 dark:text-zinc-400">
+                          Si annulla finché la merce è in laboratorio. In cambio: nessun prezzo
+                          stimato (la tariffa è contratto, non la dà l&apos;API) e il ritiro va
+                          prenotato a mano sul sito BRT, quindi serve un giorno in più.
+                        </span>
+                      </span>
+                    </label>
+                  </fieldset>
+                </AzioneForm>
               </div>
 
               {/* Ritiro a mano: il cliente passa a prendere la merce, non
@@ -242,10 +275,27 @@ export default async function DettaglioSpedizione({
 
           {spedizione.data && stato === "bozza" && (
             <div className="mt-3 flex flex-col gap-3">
+              {/* Con due corrieri, QUALE sia non è un dettaglio: cambiano
+                  le azioni disponibili dopo (il ritiro BRT si prenota a
+                  mano) e cambia la reversibilità. Va letto prima di
+                  premere "Conferma", non scoperto dopo. */}
               <p className="text-sm text-zinc-700 dark:text-zinc-300">
-                Bozza creata — prodotto {spedizione.data.product_code ?? "—"}, prezzo stimato{" "}
-                {spedizione.data.prezzo_stimato_eur?.toFixed(2) ?? "—"} €
+                Bozza creata con{" "}
+                <span className="font-medium text-zinc-900 dark:text-zinc-100">
+                  {spedizione.data.corriere === "brt" ? "BRT" : "DHL Express"}
+                </span>
+                {spedizione.data.product_code ? ` — prodotto ${spedizione.data.product_code}` : ""}
+                {spedizione.data.prezzo_stimato_eur != null
+                  ? `, prezzo stimato ${spedizione.data.prezzo_stimato_eur.toFixed(2)} €`
+                  : ""}
               </p>
+              {spedizione.data.corriere === "brt" && (
+                <p className="rounded border border-sky-300 bg-sky-50 px-3 py-2 text-xs text-sky-900 dark:border-sky-800 dark:bg-sky-950 dark:text-sky-300">
+                  BRT non espone tariffe: la bozza nasce senza prezzo stimato. Dopo la conferma il
+                  ritiro va prenotato <strong>a mano sul sito BRT</strong>, e la spedizione resta
+                  annullabile finché la merce non è stata consegnata all&apos;autista.
+                </p>
+              )}
               {spedizione.data.contrassegno_eur != null && (
                 <p className="rounded border border-amber-300 bg-amber-50 px-3 py-2 text-sm font-medium text-amber-900 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-300">
                   Contrassegno: {spedizione.data.contrassegno_eur.toFixed(2)} € da riscuotere alla consegna
