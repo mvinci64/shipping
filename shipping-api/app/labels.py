@@ -345,6 +345,23 @@ def make_gift_label_pdf(order_number: str, cliente: str, n_etichette: int = 1, n
     return buf.getvalue()
 
 
+def _spezza(c, testo: str, font: str, size: float, larghezza: float) -> list[str]:
+    """`testo` diviso in righe che stanno dentro `larghezza`, spezzando sugli
+    spazi. Una parola più lunga della riga resta intera e sborda: meglio una
+    riga larga di un codice articolo tagliato a metà."""
+    righe, corrente = [], ""
+    for parola in testo.split(" "):
+        prova = f"{corrente} {parola}".strip()
+        if corrente and c.stringWidth(prova, font, size) > larghezza:
+            righe.append(corrente)
+            corrente = parola
+        else:
+            corrente = prova
+    if corrente:
+        righe.append(corrente)
+    return righe or [""]
+
+
 def make_carton_summary_labels_pdf(
     order_number: str,
     cliente: str,
@@ -406,9 +423,25 @@ def make_carton_summary_labels_pdf(
                 descrizione = f"1× {item['formato']}  {item['sku']}  ({item['pezzi']} pz)"
             else:
                 descrizione = f"{item['sku']}  ({item['pezzi']} pz, sfuso)"
-            c.drawString(margine + 2 * mm, y, descrizione)
-            c.drawRightString(W - margine, y, f"{item['peso_g'] / 1000:.2f} kg")
+            # La descrizione non deve mai invadere la colonna del peso: un
+            # collo misto con molti componenti produce una riga lunga, e
+            # senza questo controllo le due scritte si sovrappongono e non
+            # si legge nessuna delle due (visto su ENOTECA FLAMINIO,
+            # 11/12/2026: sette componenti nello stesso gruppo). Quando non
+            # ci sta, la descrizione va a capo indentata invece di essere
+            # troncata: su un'etichetta di riepilogo interno è peggio
+            # perdere un componente che occupare una riga in più.
+            peso_testo = f"{item['peso_g'] / 1000:.2f} kg"
+            larghezza_peso = c.stringWidth(peso_testo, "Helvetica", 9)
+            disponibile = (W - margine) - (margine + 2 * mm) - larghezza_peso - 3 * mm
+            righe_descrizione = _spezza(c, descrizione, "Helvetica", 9, disponibile)
+
+            c.drawString(margine + 2 * mm, y, righe_descrizione[0])
+            c.drawRightString(W - margine, y, peso_testo)
             y -= 5 * mm
+            for continua in righe_descrizione[1:]:
+                c.drawString(margine + 6 * mm, y, continua)
+                y -= 4.5 * mm
 
         if i == n_tot and result["non_censiti"]:
             c.setFont("Helvetica-Oblique", 8)
