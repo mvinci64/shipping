@@ -237,3 +237,55 @@ def test_cantucci_da_un_chilo_censiti_come_i_fratelli():
     atteso = cartonize_order([{"sku": "CANTS1KG", "qta": 2}])
     assert [c["peso_g"] for c in r["scatoloni"]] == [c["peso_g"] for c in atteso["scatoloni"]]
     assert [c["posti_usati"] for c in r["scatoloni"]] == [c["posti_usati"] for c in atteso["scatoloni"]]
+
+
+def test_imballo_pesa_ma_non_e_merce_dell_ordine():
+    """Le alzate di vetro non stanno nell'ordine a portale (sono solo sul
+    documento di vendita) ma viaggiano nel collo e pesano. Senza
+    IMBALLO_SKUS il collo misto veniva rifiutato e il peso dichiarato al
+    corriere restava indietro di quattro chili — ENOTECA FLAMINIO,
+    11/12/2026: 8 x 500 g di vetro contro i 960 g delle 48 paste."""
+    from app.cartonize import cartonize_order
+
+    righe = [{"sku": "VP01", "qta": 8}, {"sku": "VP02", "qta": 8}]
+    misto = [{
+        "formato": None,
+        "componenti": [
+            {"sku": "VP01", "pezzi": 8},
+            {"sku": "VP02", "pezzi": 8},
+            {"sku": "NATB06", "pezzi": 8},     # imballo: non e' nell'ordine
+        ],
+        "scatolone_indice": 1,
+        "etichetta": {"sku": "NATB06", "pezzi": 8},
+    }]
+    con_vetro = cartonize_order(righe, colli_misti=misto)
+
+    senza = [{**misto[0], "componenti": [c for c in misto[0]["componenti"]
+                                         if c["sku"] != "NATB06"]}]
+    senza_vetro = cartonize_order(righe, colli_misti=senza)
+
+    from app.cartonize import GRAMMATURA_G, SOVRAPPESO_CONFEZIONE_G
+
+    peso_con = con_vetro["scatoloni"][0]["contenuto"][0]["peso_g"]
+    peso_senza = senza_vetro["scatoloni"][0]["contenuto"][0]["peso_g"]
+    # Il vetro aggiunge le sue otto grammature e nient'altro cambia. Il
+    # sovrappeso confezione viene applicato anche all'alzata, come a
+    # qualunque pezzo: sono 6 g l'una, non vale un'eccezione.
+    assert peso_con - peso_senza == 8 * (GRAMMATURA_G["NATB06"] + SOVRAPPESO_CONFEZIONE_G)
+    assert peso_con - peso_senza > 4000      # quattro chili di vetro
+    assert con_vetro["non_censiti"] == []
+
+
+def test_imballo_non_viene_sottratto_dalle_righe():
+    """Un imballo non consuma merce: chiederne 8 su un ordine che non ne
+    ha nessuno non e' un errore."""
+    from app.cartonize import cartonize_order
+
+    cartonize_order(
+        [{"sku": "VP01", "qta": 8}],
+        colli_misti=[{
+            "formato": None,
+            "componenti": [{"sku": "VP01", "pezzi": 8}, {"sku": "NATB06", "pezzi": 8}],
+            "scatolone_indice": 1,
+        }],
+    )   # non deve alzare

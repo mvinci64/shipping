@@ -35,6 +35,24 @@ POSTI_PER_SKU = {
 # settembre 2025).
 SKU_NON_MERCE = frozenset({"SP", "SPEX"})
 
+# L'opposto di SKU_NON_MERCE: materiale di IMBALLO, che non è merce
+# dell'ordine ma PESA, e il peso va al corriere.
+#
+# Le alzate di vetro sono il caso che l'ha reso necessario (ENOTECA
+# FLAMINIO, 11/12/2026): le paste di mandorla sono merce dell'ordine, le
+# otto alzate in cui vengono presentate no — stanno solo sul documento di
+# vendita. Senza questo elenco il collo misto veniva rifiutato ("NATB06
+# richiede 8 pezzi ma l'ordine ne ha solo 0") e il peso dichiarato a DHL
+# restava indietro di QUATTRO CHILI: 8 × 500 g di vetro contro i 960 g
+# delle 48 paste che ci stanno dentro.
+#
+# Un imballo elencato qui: non viene sottratto dalle righe dell'ordine,
+# non viene controllato contro le quantità disponibili, e non finisce fra
+# i non censiti — ma la sua grammatura entra nel peso del collo. Va messo
+# in un collo misto dall'operatore, perché è lui a sapere quante alzate
+# sono entrate davvero.
+IMBALLO_SKUS = frozenset({"NATB06", "NATA06"})
+
 # Sfusi che però OCCUPANO posti: pezzi per posto. Uno sfuso di norma riempie
 # gli spazi residui senza costare niente (vedi SFUSO_SKUS), e per le torte da
 # 200 va bene così. Ma la Torta Caprese da mezzo chilo misura 21×21 cm: tre
@@ -74,7 +92,16 @@ SOVRAPPESO_CONFEZIONE_G = 6
 # MSAL1KG/CHMS1KG/CANTS1KG/GRM1KG (nuovi formati da 1kg, ciascuno diviso in
 # buste da 500g) — censiti dall'utente 09/09/2026, primo ordine reale
 # ORD-20260908-9232.
+# NATB06 — "Alzata Vetro bassa confezionata con 6 paste di mandorla".
+# 500 g e' il peso dell'ALZATA VUOTA, cioe' del solo vetro: le paste che
+# contiene stanno gia' nel contenuto del collo misto e non vanno contate
+# due volte. Dichiarato dal reparto l'11/12/2026 ("ogni cloche pesa 500 g
+# circa"). Il vetro pesa piu' della merce che contiene: otto alzate sono
+# 4 kg contro gli 0,96 kg delle 48 paste. E' il motivo per cui un
+# prodotto non censito non e' un dettaglio contabile — qui spostava il
+# peso dichiarato a DHL di quattro chili.
 GRAMMATURA_G = {
+    "NATB06": 500,
     "CHMS50": 50, "GRM100": 100, "CANTS100": 100, "CMEN080": 80, "MCIOC080": 80, "MSAL080": 80,
     "MTOST080": 80,
     "MPEL150": 150, "MSGU150": 150, "MPEL200": 200, "MSGU200": 200,
@@ -452,6 +479,10 @@ def cartonize_order(rows, colli_misti: list[dict] | None = None, kit_senza_disti
     consumo: dict[str, int] = {}
     for cm in colli_misti:
         for comp in cm["componenti"]:
+            # L'imballo (IMBALLO_SKUS) non si consuma dalle righe: non è
+            # merce dell'ordine. Pesa e basta.
+            if comp["sku"].strip().upper() in IMBALLO_SKUS:
+                continue
             consumo[comp["sku"]] = consumo.get(comp["sku"], 0) + comp["pezzi"]
 
     # Le righe non merce (vedi SKU_NON_MERCE) escono di scena subito: non
