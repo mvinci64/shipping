@@ -37,6 +37,7 @@ import io
 
 from reportlab.lib.pagesizes import A4, landscape
 from reportlab.lib.units import mm
+from pypdf import PdfReader, PdfWriter
 from reportlab.pdfgen import canvas
 
 MITTENTE = "FUTURO CF S.r.l. — VISCOTTA"
@@ -152,7 +153,14 @@ def _copia(c, spedizioni, data, codice_cliente, titolo_copia):
 
 
 def bordero(spedizioni: list[dict], *, data: datetime.date, codice_cliente: str) -> bytes:
-    """Due pagine identiche: copia vettore e copia mittente."""
+    """Due pagine identiche: copia vettore e copia mittente.
+
+    Il contenuto è disegnato in orizzontale (297 × 210) ma la pagina viene
+    poi marcata `/Rotate 90`, così la stampante vede un foglio **A4
+    verticale** — la misura della carta che ha nel cassetto — e stampa a
+    grandezza piena invece di rimpicciolire tutto per farci stare una
+    pagina orizzontale su carta verticale. Il foglio esce e si gira.
+    Senza questo, il borderò usciva minuscolo (13/12/2026)."""
     if not spedizioni:
         raise ValueError("Nessuna spedizione da mettere in borderò")
     buffer = io.BytesIO()
@@ -161,4 +169,12 @@ def bordero(spedizioni: list[dict], *, data: datetime.date, codice_cliente: str)
         _copia(c, spedizioni, data, codice_cliente, titolo)
         c.showPage()
     c.save()
-    return buffer.getvalue()
+
+    lettore = PdfReader(io.BytesIO(buffer.getvalue()))
+    scrittore = PdfWriter()
+    for pagina in lettore.pages:
+        pagina.rotation = 90
+        scrittore.add_page(pagina)
+    uscita = io.BytesIO()
+    scrittore.write(uscita)
+    return uscita.getvalue()
