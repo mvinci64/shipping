@@ -173,19 +173,36 @@ class CorriereBRT(Corriere):
         standard)."""
         try:
             instradamento = brt.instrada(
+                destinatario_nome=dest.nome,
+                destinatario_contatto=dest.contatto,
+                destinatario_indirizzo=dest.indirizzo,
                 destinatario_cap=dest.cap,
                 destinatario_citta=dest.citta,
                 destinatario_provincia=dest.provincia,
                 destinatario_paese=dest.paese,
+                destinatario_telefono=dest.telefono,
+                destinatario_email=dest.email,
                 numero_colli=len(pesi_kg),
                 peso_totale_kg=sum(float(p) for p in pesi_kg),
             )
         except (brt.BRTConfigError, brt.BRTAPIError) as exc:
             raise _tradotto(exc) from exc
+        # Un avviso (codice positivo) va mostrato, non ingoiato: il più
+        # frequente è la normalizzazione della località, che significa che
+        # la nostra anagrafica non coincide con la loro — utile saperlo
+        # prima che un pacco parta su un indirizzo "corretto" da altri.
+        messaggio = instradamento.get("executionMessage") or {}
+        avvisi = []
+        if messaggio.get("code", 0) > 0:
+            avvisi.append(
+                f"BRT {messaggio['code']} {messaggio.get('codeDesc', '')}: "
+                f"{messaggio.get('message', '')}".strip()
+            )
         return {
             "products": [],
             "prezzo_non_disponibile": True,
             "instradamento": instradamento,
+            "avvisi": avvisi,
         }
 
     def crea(

@@ -301,8 +301,18 @@ def _quota(destinatario: dict, pesi_kg: list[float], data_iso: str,
     except corrieri.CorriereError as exc:
         if exc.status_code is None:
             raise HTTPException(status_code=500, detail=str(exc)) from exc
+        # Il nome del corriere nel dettaglio, non "dhl": con due corrieri un
+        # errore etichettato col nome sbagliato manda a cercare il guasto
+        # dalla parte sbagliata (visto sulla prima quotazione BRT reale,
+        # 13/12/2026, dove il messaggio diceva dhl_payload).
         raise HTTPException(
-            status_code=502, detail={"dhl_status": exc.status_code, "dhl_payload": exc.payload},
+            status_code=502,
+            detail={
+                "corriere": corrieri.per_nome(corriere).nome,
+                "status": exc.status_code,
+                "messaggio": str(exc),
+                "payload": exc.payload,
+            },
         ) from exc
 
 

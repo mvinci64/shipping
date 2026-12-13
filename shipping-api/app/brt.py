@@ -156,7 +156,13 @@ def _esito(risposta: requests.Response, chiave: str) -> dict:
     corpo = corpo.get(chiave, corpo)
     messaggio = corpo.get("executionMessage") or {}
     codice = messaggio.get("code", 0)
-    if codice != CODICE_OK:
+    # Il segno conta: i codici NEGATIVI sono errori (-68 dato sbagliato,
+    # -151 non trovata, -153 ancora in lavorazione, -57 non confermata), i
+    # POSITIVI sono avvisi e la chiamata è riuscita. Trattare "diverso da
+    # zero" come errore faceva fallire una quotazione andata a buon fine:
+    # il 4 su San Filippo del Mela significa "ho normalizzato io la
+    # località", non "rifiutato" (13/12/2026, prima quotazione BRT reale).
+    if codice < 0:
         raise BRTAPIError(
             codice, messaggio.get("codeDesc", ""), messaggio.get("message", ""),
             payload=corpo,
@@ -182,17 +188,25 @@ def _dati_destinatario(
 
 
 def instrada(
-    *, destinatario_cap: str, destinatario_citta: str, destinatario_provincia: str,
-    destinatario_paese: str, numero_colli: int, peso_totale_kg: float,
+    *, destinatario_nome: str, destinatario_indirizzo: str, destinatario_cap: str,
+    destinatario_citta: str, destinatario_provincia: str, destinatario_paese: str,
+    destinatario_contatto: str | None = None, destinatario_telefono: str = "",
+    destinatario_email: str = "", numero_colli: int, peso_totale_kg: float,
 ) -> dict:
     """Calcolo del solo instradamento: terminal, filiale di arrivo, zona.
     NON crea niente. È la cosa più vicina a una quotazione che l'API
     espone: **il prezzo non c'è** — la tariffa BRT è un contratto, non un
     dato dell'API, quindi una bozza BRT nasce senza prezzo stimato.
 
-    `numero_colli` e `peso_totale_kg` sono obbligatori anche qui, benché
-    non c'entrino con l'instradamento: omettendoli si prende
-    `-68 WRONG OR INCONSISTENT DATA — weightKG`.
+    **Il routing vuole la stessa anagrafica della create**, anche i campi
+    che con l'instradamento non c'entrano: questo dipende dal solo CAP, ma
+    BRT risponde `-68 WRONG OR INCONSISTENT DATA` sul primo campo
+    mancante, uno per volta — `weightKG` il 07/12, poi `consigneeAddress`
+    e `consigneeCompanyName` il 13/12 sulla prima quotazione reale.
+    Ma NON si manda l'intero blocco della create: contatto, telefono ed
+    email fanno rispondere **HTTP 500 con una pagina HTML**. `routingData`
+    ha un insieme di campi suo, piu' stretto. Qui c'e' l'elenco che
+    funziona davvero, trovato per tentativi sulla prima quotazione reale.
     """
     corpo = {
         "account": _account(),
@@ -201,12 +215,18 @@ def instrada(
             "departureDepot": _filiale_partenza(),
             "senderCustomerCode": _codice_cliente(),
             "deliveryFreightTypeCode": "DAP",
+            "numberOfParcels": numero_colli,
+            "weightKG": round(float(peso_totale_kg), 1),
+            # SOLO i campi che il routing chiede. Mandargli l'intero blocco
+            # destinatario della create (contatto, telefono, email) fa
+            # rispondere HTTP 500 con una pagina HTML: `routingData` ha un
+            # insieme di campi suo, piu' stretto di `createData`.
+            "consigneeCompanyName": _taglia(destinatario_nome, "ragione_sociale"),
+            "consigneeAddress": _indirizzo_valido(destinatario_indirizzo),
             "consigneeZIPCode": _taglia(destinatario_cap, "cap"),
             "consigneeCity": _taglia(destinatario_citta, "citta"),
             "consigneeProvinceAbbreviation": _taglia(destinatario_provincia, "provincia").upper(),
             "consigneeCountryAbbreviationISOAlpha2": (destinatario_paese or "IT").upper()[:2],
-            "numberOfParcels": numero_colli,
-            "weightKG": round(float(peso_totale_kg), 1),
         },
     }
     risposta = requests.put(f"{BASE_URL}/shipments/routing", json=corpo, timeout=40)
