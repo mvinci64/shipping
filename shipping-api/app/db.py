@@ -1,4 +1,5 @@
 """Connessione PostgreSQL — stesso DB dell'Order Portal, schema `viscotta`."""
+import datetime
 import os
 import psycopg
 from psycopg.types.json import Jsonb
@@ -385,6 +386,7 @@ def conferma_spedizione(
 
 def registra_pickup_spedizione(
     spedizione_id: str, *, dispatch_confirmation_number: str | None,
+    data_ritiro: datetime.date | None = None,
 ) -> dict:
     """confermata -> ritirata. Chiamare SOLO dopo che il ritiro presso il
     corriere è già avvenuto o è stato prenotato (ha effetto reale, non è
@@ -394,16 +396,26 @@ def registra_pickup_spedizione(
     e non espone nessuna prenotazione, quindi non c'è nessun riferimento da
     salvare. Lo stato cambia lo stesso — anzi, per BRT questo passaggio è
     più importante che per DHL, perché il ritiro è il **punto di non
-    ritorno**: da qui la spedizione non si cancella più."""
+    ritorno**: da qui la spedizione non si cancella più.
+
+    `data_ritiro` è il giorno in cui la merce esce davvero, non quello in
+    cui si prenota. Senza, `ritirata_at` finiva a `now()` e registrava la
+    PRENOTAZIONE: verificato il 13/12/2026 su quattro spedizioni DHL, in
+    tutte `ritirata_at` è il giorno prima di quello scritto nel
+    riferimento di ritiro di DHL stessa (PRG261209… marcata il 08/12).
+    Una data di uscita sbagliata di un giorno falsa qualunque misura di
+    transito fatta sui nostri dati invece che sui checkpoint del
+    corriere."""
     with get_connection() as conn:
         row = conn.execute(
             f"""
             UPDATE viscotta.spedizioni
-            SET stato = 'ritirata', dispatch_confirmation_number = %s, ritirata_at = now()
+            SET stato = 'ritirata', dispatch_confirmation_number = %s,
+                ritirata_at = COALESCE(%s::timestamptz, now())
             WHERE id = %s AND stato = 'confermata'
             RETURNING {_COLONNE_SPEDIZIONE}
             """,
-            (dispatch_confirmation_number, spedizione_id),
+            (dispatch_confirmation_number, data_ritiro, spedizione_id),
         ).fetchone()
         conn.commit()
     if row is None:
@@ -889,7 +901,6 @@ def create_session(user_id: str, ip_address: str | None, user_agent: str | None,
     """Crea una sessione in viscotta.sessions (stessa tabella del Portal,
     login separato). Ritorna (token in chiaro, expires_at ISO) — solo
     l'hash SHA-256 del token viene salvato, come fa il Portal."""
-    import datetime
     import hashlib
     import secrets
 

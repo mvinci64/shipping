@@ -1287,6 +1287,9 @@ def richiedi_pickup_spedizione(spedizione_id: str, data_pickup: datetime.date | 
 
     aggiornata = db.registra_pickup_spedizione(
         spedizione_id, dispatch_confirmation_number=riferimento,
+        # La data del RITIRO, non quella della prenotazione: è il giorno in
+        # cui la merce esce davvero.
+        data_ritiro=data_pickup or (datetime.date.today() + datetime.timedelta(days=1)),
     )
     return SpedizioneResponse(**aggiornata)
 
