@@ -35,27 +35,35 @@ barre sull'etichetta: è il numero che l'autista confronta col pacco.
 import datetime
 import io
 
-from reportlab.lib.pagesizes import A4, landscape
+from reportlab.lib.pagesizes import A4
 from reportlab.lib.units import mm
-from pypdf import PdfReader, PdfWriter
 from reportlab.pdfgen import canvas
 
 MITTENTE = "FUTURO CF S.r.l. — VISCOTTA"
 MITTENTE_INDIRIZZO = "C.da Cacarozzo snc, 96012 Avola (SR)"
 
-# A4 ORIZZONTALE (decisione del reparto, 13/12/2026): in verticale la
-# località restava troncata e un borderò con dieci spedizioni diventava
-# illeggibile proprio nella colonna che serve all'autista per riconoscere
-# il pacco. In orizzontale ci sono 297 mm e le colonne respirano.
-PAGINA = landscape(A4)
+# A4 VERTICALE, e il contenuto disegnato in verticale.
+#
+# Il 13/12/2026 ci abbiamo provato in orizzontale, prima con la pagina
+# 297x210 e poi con la stessa pagina marcata /Rotate 90: in entrambi i
+# casi la stampa usciva rimpicciolita o troncata. La stampante ha A4
+# verticale e CUPS riscala per farci stare una pagina orizzontale; non
+# c'e' un'opzione di orientamento da passarle. Combattere con la coda di
+# stampa per un documento di una pagina non vale: si disegna in verticale
+# e basta.
+#
+# Il problema che aveva spinto all'orizzontale era la localita' troncata.
+# Risolto diversamente, e meglio: la localita' sta su una RIGA PROPRIA
+# sotto il destinatario, indentata. Nessun troncamento, e l'autista legge
+# il nome e il posto uno sotto l'altro invece che su una riga sola.
+PAGINA = A4
 
 COLONNE = (
     ("Segnacollo", 48 * mm),
-    ("Destinatario", 80 * mm),
-    ("Località", 62 * mm),
-    ("Colli", 16 * mm),
-    ("Kg", 20 * mm),
-    ("Contrassegno", 30 * mm),
+    ("Destinatario", 78 * mm),
+    ("Colli", 14 * mm),
+    ("Kg", 16 * mm),
+    ("Contrassegno", 24 * mm),
 )
 
 
@@ -119,12 +127,18 @@ def _copia(c, spedizioni, data, codice_cliente, titolo_copia):
         _riga(c, margine, y, [
             s.get("shipment_tracking_number") or "—",
             s.get("destinatario") or s["order_number"],
-            s.get("localita") or "",
             colli,
             f"{kg:.1f}",
             f"{float(cod):.2f} €" if cod else "—",
         ])
-        y -= 5 * mm
+        y -= 4.2 * mm
+        localita = s.get("localita") or ""
+        if localita:
+            c.setFont("Helvetica-Oblique", 8)
+            c.drawString(margine + COLONNE[0][1] + 1 * mm, y, localita)
+            y -= 5 * mm
+        else:
+            y -= 0.8 * mm
         if y < 70 * mm:        # lo spazio per firme e totali non si invade
             break
 
@@ -132,7 +146,7 @@ def _copia(c, spedizioni, data, codice_cliente, titolo_copia):
     c.line(margine, y, larghezza - margine, y)
     y -= 5 * mm
     _riga(c, margine, y, [
-        f"TOTALE  {len(spedizioni)} spedizioni", "", "",
+        f"TOTALE  {len(spedizioni)} spedizioni", "",
         totale_colli, f"{totale_kg:.1f}",
         f"{totale_cod:.2f} €" if totale_cod else "—",
     ], grassetto=True)
@@ -155,12 +169,8 @@ def _copia(c, spedizioni, data, codice_cliente, titolo_copia):
 def bordero(spedizioni: list[dict], *, data: datetime.date, codice_cliente: str) -> bytes:
     """Due pagine identiche: copia vettore e copia mittente.
 
-    Il contenuto è disegnato in orizzontale (297 × 210) ma la pagina viene
-    poi marcata `/Rotate 90`, così la stampante vede un foglio **A4
-    verticale** — la misura della carta che ha nel cassetto — e stampa a
-    grandezza piena invece di rimpicciolire tutto per farci stare una
-    pagina orizzontale su carta verticale. Il foglio esce e si gira.
-    Senza questo, il borderò usciva minuscolo (13/12/2026)."""
+    A4 verticale, contenuto verticale: vedi la nota su PAGINA per perché
+    l'orizzontale è stato abbandonato."""
     if not spedizioni:
         raise ValueError("Nessuna spedizione da mettere in borderò")
     buffer = io.BytesIO()
@@ -170,11 +180,4 @@ def bordero(spedizioni: list[dict], *, data: datetime.date, codice_cliente: str)
         c.showPage()
     c.save()
 
-    lettore = PdfReader(io.BytesIO(buffer.getvalue()))
-    scrittore = PdfWriter()
-    for pagina in lettore.pages:
-        pagina.rotation = 90
-        scrittore.add_page(pagina)
-    uscita = io.BytesIO()
-    scrittore.write(uscita)
-    return uscita.getvalue()
+    return buffer.getvalue()
