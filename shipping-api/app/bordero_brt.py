@@ -35,32 +35,53 @@ barre sull'etichetta: è il numero che l'autista confronta col pacco.
 import datetime
 import io
 
-from reportlab.lib.pagesizes import A4
+from reportlab.lib.pagesizes import A4, landscape
 from reportlab.lib.units import mm
 from reportlab.pdfgen import canvas
 
 MITTENTE = "FUTURO CF S.r.l. — VISCOTTA"
 MITTENTE_INDIRIZZO = "C.da Cacarozzo snc, 96012 Avola (SR)"
 
+# A4 ORIZZONTALE (decisione del reparto, 13/12/2026): in verticale la
+# località restava troncata e un borderò con dieci spedizioni diventava
+# illeggibile proprio nella colonna che serve all'autista per riconoscere
+# il pacco. In orizzontale ci sono 297 mm e le colonne respirano.
+PAGINA = landscape(A4)
+
 COLONNE = (
-    ("Segnacollo", 42 * mm),
-    ("Destinatario", 52 * mm),
-    ("Località", 32 * mm),
-    ("Colli", 12 * mm),
-    ("Kg", 16 * mm),
-    ("Contrassegno", 24 * mm),
+    ("Segnacollo", 48 * mm),
+    ("Destinatario", 80 * mm),
+    ("Località", 62 * mm),
+    ("Colli", 16 * mm),
+    ("Kg", 20 * mm),
+    ("Contrassegno", 30 * mm),
 )
 
 
+def _taglia_alla_colonna(c, testo: str, font: str, size: float, larghezza: float) -> str:
+    """Testo accorciato finché sta nella colonna, con i puntini se tagliato.
+    Si misura la LARGHEZZA, non i caratteri: tagliare a un numero fisso di
+    lettere lascia sborda re i nomi larghi e accorcia inutilmente quelli
+    stretti. Senza, "San Filippo del Mela-Olivarella (ME)" finiva sopra la
+    colonna dei colli e non si leggeva nessuna delle due."""
+    if c.stringWidth(testo, font, size) <= larghezza:
+        return testo
+    while testo and c.stringWidth(testo + "…", font, size) > larghezza:
+        testo = testo[:-1]
+    return testo + "…"
+
+
 def _riga(c, x, y, valori, grassetto=False):
-    c.setFont("Helvetica-Bold" if grassetto else "Helvetica", 8)
+    font = "Helvetica-Bold" if grassetto else "Helvetica"
+    c.setFont(font, 8)
     for (_, larghezza), valore in zip(COLONNE, valori):
-        c.drawString(x + 1 * mm, y, str(valore)[:38])
+        c.drawString(x + 1 * mm, y,
+                     _taglia_alla_colonna(c, str(valore), font, 8, larghezza - 2 * mm))
         x += larghezza
 
 
 def _copia(c, spedizioni, data, codice_cliente, titolo_copia):
-    larghezza, altezza = A4
+    larghezza, altezza = PAGINA
     margine = 15 * mm
     y = altezza - margine
 
@@ -135,7 +156,7 @@ def bordero(spedizioni: list[dict], *, data: datetime.date, codice_cliente: str)
     if not spedizioni:
         raise ValueError("Nessuna spedizione da mettere in borderò")
     buffer = io.BytesIO()
-    c = canvas.Canvas(buffer, pagesize=A4)
+    c = canvas.Canvas(buffer, pagesize=PAGINA)
     for titolo in ("COPIA PER IL VETTORE", "COPIA PER IL MITTENTE — da restituire firmata"):
         _copia(c, spedizioni, data, codice_cliente, titolo)
         c.showPage()

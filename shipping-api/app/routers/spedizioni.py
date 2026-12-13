@@ -1,10 +1,11 @@
 import datetime
+import os
 import re
 
 from fastapi import APIRouter, HTTPException, Response
 from pydantic import BaseModel
 
-from app import corrieri, db
+from app import bordero_brt, corrieri, db
 from app.routers.cartonizzazioni import _cartonize_ordine_reale, _stato_colli
 
 router = APIRouter()
@@ -1179,6 +1180,61 @@ def annulla_spedizione(spedizione_id: str, body: RichiestaAnnullamento) -> Spedi
         )
 
     return SpedizioneResponse(**db.annulla_spedizione(spedizione_id, motivo=nota))
+
+
+@router.get("/spedizioni/bordero/{corriere}")
+def bordero_spedizioni(corriere: str, data_ritiro: datetime.date | None = None) -> Response:
+    """Borderò di consegna al vettore, in due copie: tutte le spedizioni di
+    quel corriere ancora in stato 'confermata', cioè con l'etichetta emessa
+    e la merce ancora da noi.
+
+    Per BRT non è un modulo di cortesia. È il documento che dice all'ufficio
+    partenze quali spedizioni confermare sul nostro codice cliente, e —
+    detto da loro — **sostituisce a tutti i fini di legge i singoli DDT** se
+    le forze dell'ordine fermano l'autista. Lo dobbiamo produrre noi: le
+    spedizioni create via API non compaiono nella loro GUI.
+
+    Con DHL non serve (il ritiro si prenota e si traccia dal loro sistema),
+    ma l'endpoint non lo vieta: un elenco di cosa si sta consegnando al
+    corriere è utile comunque, e il giorno che un autista lo chiedesse
+    sarebbe peggio non averlo."""
+    try:
+        nome = corrieri.per_nome(corriere).nome
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+    spedizioni = db.fetch_spedizioni_da_bordero(nome)
+    if not spedizioni:
+        raise HTTPException(
+            status_code=404,
+            detail=f"Nessuna spedizione {nome.upper()} in stato 'confermata': "
+                   "il borderò elenca la merce ancora da affidare all'autista",
+        )
+    # Il contrassegno si legge adesso, non alla conferma: è lo stesso
+    # importo che il corriere incasserà, e sul borderò serve a BRT per le
+    # verifiche incrociate.
+    for s in spedizioni:
+        if s["contrassegno_eur"] is None:
+            # Un ordine che non esiste nel Portal non è un errore: le
+            # spedizioni da Shopify nascono con un order_number nostro
+            # (SHOPIFY-1016) e il contrassegno lì non c'è per definizione,
+            # è già stato incassato sul sito.
+            try:
+                s["contrassegno_eur"] = _contrassegno_totale([s["order_number"]])
+            except HTTPException:
+                s["contrassegno_eur"] = None
+
+    pdf = bordero_brt.bordero(
+        spedizioni,
+        data=data_ritiro or datetime.date.today(),
+        codice_cliente=os.environ.get("BRT_SENDER_CUSTOMER_CODE", "—"),
+    )
+    return Response(
+        content=pdf,
+        media_type="application/pdf",
+        headers={"Content-Disposition":
+                 f'attachment; filename="bordero_{nome}_{data_ritiro or datetime.date.today()}.pdf"'},
+    )
 
 
 @router.get("/spedizioni/{spedizione_id}/etichetta")

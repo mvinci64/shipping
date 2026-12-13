@@ -507,6 +507,45 @@ def fetch_riferimento_corriere(spedizione_id: str) -> int | None:
 STATI_ANNULLABILI = ("confermata", "fallita")
 
 
+def fetch_spedizioni_da_bordero(corriere: str) -> list[dict]:
+    """Spedizioni di quel corriere pronte per essere affidate all'autista:
+    stato 'confermata', cioè etichetta emessa e merce ancora da noi.
+
+    È esattamente l'elenco che va sul borderò — e il borderò, per BRT, non
+    è un modulo di cortesia: è il documento che fa partire la conferma in
+    filiale e che sostituisce i singoli DDT davanti a un controllo. Chi è
+    già 'ritirata' non ci va: è partito con un borderò precedente."""
+    with get_connection() as conn:
+        rows = conn.execute(
+            """
+            SELECT s.id, s.order_number, s.shipment_tracking_number, s.numeri_colli,
+                   s.pesi_scatoloni_kg, s.contrassegno_forzato_eur,
+                   c.company_name, c.city, c.province
+            FROM viscotta.spedizioni s
+            LEFT JOIN viscotta.orders o ON o.order_number = s.order_number
+            LEFT JOIN viscotta.customers c ON c.id = o.customer_id
+            WHERE s.corriere = %s AND s.stato = 'confermata'
+            ORDER BY s.confermata_at
+            """,
+            (corriere,),
+        ).fetchall()
+    return [
+        {
+            "id": str(r[0]),
+            "order_number": r[1],
+            # Sul borderò va il numero STAMPATO sul collo, non quello
+            # interno: è quello che l'autista confronta col pacco.
+            "shipment_tracking_number": (list(r[3] or []) or [r[2]])[0],
+            "numeri_colli": list(r[3] or []),
+            "pesi_scatoloni_kg": [float(p) for p in r[4]],
+            "contrassegno_eur": float(r[5]) if r[5] is not None else None,
+            "destinatario": r[6] or r[1],
+            "localita": f"{r[7]} ({r[8]})" if r[7] else "",
+        }
+        for r in rows
+    ]
+
+
 def annulla_spedizione(spedizione_id: str, *, motivo: str) -> dict:
     """Marca la spedizione come abbandonata di proposito.
 
