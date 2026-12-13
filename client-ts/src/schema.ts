@@ -530,12 +530,19 @@ export interface paths {
         };
         /**
          * Tracking Spedizioni
-         * @description Stato di tracciamento DHL reale (sola lettura, nessun effetto) per
-         *     tutte le spedizioni confermate/ritirate con consegna richiesta nel
-         *     periodo (default: oggi + 13 giorni). Una chiamata a DHL per spedizione
-         *     — se una fallisce (es. tracking non ancora propagato appena dopo la
-         *     conferma) le altre righe restano comunque valorizzate, l'errore va
-         *     nel campo `errore` di quella riga soltanto.
+         * @description Stato di tracciamento reale (sola lettura, nessun effetto) per tutte
+         *     le spedizioni confermate/ritirate con consegna richiesta nel periodo
+         *     (default: oggi + 13 giorni).
+         *
+         *     **Ogni riga va al SUO corriere**: una spedizione vecchia continua a
+         *     tracciarsi con quello con cui è partita, e con quale numero si
+         *     interroga lo decide l'adapter — DHL traccia l'AWB, BRT il parcelID del
+         *     collo. Una chiamata per spedizione: se una fallisce le altre righe
+         *     restano valorizzate, l'errore va nel campo `errore` di quella riga.
+         *
+         *     I due corrieri falliscono in modo diverso e la differenza va mostrata:
+         *     DHL risponde 404 quando la spedizione non esiste **più**, BRT quando
+         *     non esiste **ancora** (la filiale non ha registrato il borderò).
          */
         get: operations["tracking_spedizioni_spedizioni_tracking_get"];
         put?: never;
@@ -647,6 +654,39 @@ export interface paths {
          *     viaggia.
          */
         post: operations["annulla_spedizione_spedizioni__spedizione_id__annulla_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/spedizioni/bordero/{corriere}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Bordero Spedizioni
+         * @description Borderò di consegna al vettore, in due copie: tutte le spedizioni di
+         *     quel corriere ancora in stato 'confermata', cioè con l'etichetta emessa
+         *     e la merce ancora da noi.
+         *
+         *     Per BRT non è un modulo di cortesia. È il documento che dice all'ufficio
+         *     partenze quali spedizioni confermare sul nostro codice cliente, e —
+         *     detto da loro — **sostituisce a tutti i fini di legge i singoli DDT** se
+         *     le forze dell'ordine fermano l'autista. Lo dobbiamo produrre noi: le
+         *     spedizioni create via API non compaiono nella loro GUI.
+         *
+         *     Con DHL non serve (il ritiro si prenota e si traccia dal loro sistema),
+         *     ma l'endpoint non lo vieta: un elenco di cosa si sta consegnando al
+         *     corriere è utile comunque, e il giorno che un autista lo chiedesse
+         *     sarebbe peggio non averlo.
+         */
+        get: operations["bordero_spedizioni_spedizioni_bordero__corriere__get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -1010,14 +1050,16 @@ export interface components {
             data_consegna: string | null;
             /** Stato */
             stato: string;
+            /** Corriere */
+            corriere: string;
             /** Shipment Tracking Number */
             shipment_tracking_number: string;
             /** Dispatch Confirmation Number */
             dispatch_confirmation_number: string | null;
             /** Tracking Url */
             tracking_url: string | null;
-            /** Stato Dhl */
-            stato_dhl: string | null;
+            /** Stato Corriere */
+            stato_corriere: string | null;
             /** Consegna Stimata */
             consegna_stimata: string | null;
             /** Peso Dichiarato Kg */
@@ -2073,6 +2115,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SpedizioneResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    bordero_spedizioni_spedizioni_bordero__corriere__get: {
+        parameters: {
+            query?: {
+                data_ritiro?: string | null;
+            };
+            header?: never;
+            path: {
+                corriere: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
                 };
             };
             /** @description Validation Error */

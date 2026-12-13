@@ -1102,8 +1102,10 @@ def elimina_collo_omaggio(collo_id: str) -> bool:
 def fetch_spedizioni_tracciabili(data_da, data_a) -> list[dict]:
     """Spedizioni con un tracking number reale (stato 'confermata' o
     'ritirata') per ordini con consegna richiesta nella finestra — la
-    lista su cui interrogare il tracking DHL (sola lettura, vedi
-    dhl.traccia_spedizione). Una riga per order_number: la più recente.
+    lista su cui interrogare il tracciamento del CORRIERE di ciascuna
+    (sola lettura). Una riga per order_number: la più recente. Torna anche
+    `corriere` e `numeri_colli`, perché con quale numero si traccia lo
+    decide l'adapter e non tutti usano shipment_tracking_number.
 
     Una spedizione CONSOLIDATA (vedi sql/spedizioni_consolidate.sql)
     produce una riga per OGNI suo ordine, capofila e aggregati, tutte con
@@ -1117,7 +1119,7 @@ def fetch_spedizioni_tracciabili(data_da, data_a) -> list[dict]:
                 so.order_number, c.company_name, s.stato,
                 s.shipment_tracking_number, s.dispatch_confirmation_number,
                 s.tracking_url, o.requested_delivery_date, s.pesi_scatoloni_kg,
-                s.corriere
+                s.corriere, s.numeri_colli
             FROM viscotta.spedizioni s
             CROSS JOIN LATERAL unnest(ARRAY[s.order_number] || s.ordini_aggregati)
                 AS so(order_number)
@@ -1146,8 +1148,13 @@ def fetch_spedizioni_tracciabili(data_da, data_a) -> list[dict]:
             # vecchia continua a tracciarsi col suo, anche quando il default
             # sarà cambiato (vedi app/corrieri/__init__.py).
             "corriere": corriere,
+            # Segnacolli per collo: con BRT il tracciamento si interroga
+            # con il parcelID, non con shipment_tracking_number — lo
+            # decide l'adapter (Corriere.identificativo_tracking).
+            "numeri_colli": list(numeri or []),
         }
-        for order_number, cliente, stato, tracking, prg, tracking_url, data_consegna, pesi, corriere in rows
+        for (order_number, cliente, stato, tracking, prg, tracking_url,
+             data_consegna, pesi, corriere, numeri) in rows
     ]
 
 

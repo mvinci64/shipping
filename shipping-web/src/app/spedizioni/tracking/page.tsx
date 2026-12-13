@@ -43,7 +43,7 @@ export default async function TrackingSpedizioni({
             Tracking spedizioni
           </h1>
           <p className="mt-1 text-sm text-zinc-600 dark:text-zinc-400">
-            Stato DHL reale (sola lettura) per le spedizioni confermate o ritirate nel periodo.
+            Stato reale dal corriere di ciascuna spedizione (sola lettura), per le confermate o ritirate nel periodo.
           </p>
         </div>
 
@@ -109,9 +109,10 @@ export default async function TrackingSpedizioni({
                   <th className="px-4 py-2 font-medium">Consegna</th>
                   <th className="px-4 py-2 font-medium">Ordine</th>
                   <th className="px-4 py-2 font-medium">Cliente</th>
+                  <th className="px-4 py-2 font-medium">Corriere</th>
                   <th className="px-4 py-2 font-medium">Tracking</th>
-                  <th className="px-4 py-2 font-medium">PRG</th>
-                  <th className="px-4 py-2 font-medium">Ultimo stato DHL</th>
+                  <th className="px-4 py-2 font-medium">Rif. ritiro</th>
+                  <th className="px-4 py-2 font-medium">Ultimo stato</th>
                   <th className="px-4 py-2 font-medium">Consegna stimata</th>
                 </tr>
               </thead>
@@ -127,6 +128,14 @@ export default async function TrackingSpedizioni({
                       </Link>
                     </td>
                     <td className="break-words px-4 py-2 text-zinc-900 dark:text-zinc-100">{riga.cliente}</td>
+                    {/* Con due corrieri lo stato va letto sapendo di chi e':
+                        "in attesa" significa cose diverse, e cambia anche
+                        cosa si puo' ancora fare sulla spedizione. */}
+                    <td className="whitespace-nowrap px-4 py-2">
+                      <span className="rounded bg-zinc-100 px-1.5 py-0.5 text-xs font-medium uppercase text-zinc-700 dark:bg-zinc-800 dark:text-zinc-300">
+                        {riga.corriere}
+                      </span>
+                    </td>
                     <td className="whitespace-nowrap px-4 py-2 font-mono text-xs text-zinc-700 dark:text-zinc-300">
                       {riga.tracking_url ? (
                         <a href={riga.tracking_url} target="_blank" className="hover:underline">
@@ -141,17 +150,23 @@ export default async function TrackingSpedizioni({
                     </td>
                     <td className="px-4 py-2 text-zinc-900 dark:text-zinc-100">
                       {riga.tracking_non_disponibile ? (
-                        /* DHL non ha (piu') questa spedizione: niente da fare,
-                           quindi niente rosso — vedi RigaTracking.tracking_non_disponibile */
+                        /* Il corriere non ha questa spedizione: niente da
+                           fare, quindi niente rosso. Ma il motivo cambia:
+                           DHL non ce l'ha PIU' (tracking scaduto), BRT non
+                           ce l'ha ANCORA, perche' la filiale registra il
+                           borderò la sera del ritiro. Dirlo male manderebbe
+                           a cercare un guasto che non c'e'. */
                         <span className="text-zinc-500 dark:text-zinc-400" title={riga.errore ?? undefined}>
-                          tracking non più disponibile
+                          {riga.corriere === "brt"
+                            ? "in attesa di conferma BRT"
+                            : "tracking non più disponibile"}
                         </span>
                       ) : riga.errore ? (
                         <span className="text-red-700 dark:text-red-400" title={riga.errore}>
                           Errore tracking
                         </span>
                       ) : (
-                        riga.stato_dhl ?? "—"
+                        riga.stato_corriere ?? "—"
                       )}
                     </td>
                     <td className="whitespace-nowrap px-4 py-2 text-zinc-700 dark:text-zinc-300">

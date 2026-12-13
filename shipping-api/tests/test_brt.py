@@ -453,3 +453,28 @@ def test_bozza_brt_rifiuta_il_product_code():
         R.crea_bozza_spedizione(order_number="X", product_code="N", corriere="brt")
     assert exc.value.status_code == 422
     assert "prodotti selezionabili" in str(exc.value.detail)
+
+
+def test_tracking_brt_usa_il_parcelid_non_il_numero_spedizione():
+    """BRT numera il COLLO: `GET /tracking/parcelID/{id}` vuole il
+    segnacollo a 18 cifre, quello stampato sull'etichetta, mentre
+    shipment_tracking_number contiene il trackingByParcelID a 15 — un
+    altro codice. Interrogarlo col numero sbagliato non dà un errore
+    chiaro, dà "non trovata"."""
+    spedizione = {
+        "shipment_tracking_number": "033030019530003",          # 15 cifre
+        "numeri_colli": ["033030019530003305", "033030019530004303"],
+    }
+    assert per_nome("brt").identificativo_tracking(spedizione) == "033030019530003305"
+    # DHL traccia l'AWB e non ha numeri per collo
+    assert per_nome("dhl").identificativo_tracking(
+        {"shipment_tracking_number": "6972083941"}) == "6972083941"
+
+
+def test_tracking_brt_senza_segnacolli_ricade_sul_numero_spedizione():
+    """Le spedizioni BRT create prima che salvassimo i segnacolli non
+    hanno numeri_colli: meglio provare col numero che abbiamo che non
+    provare affatto."""
+    assert per_nome("brt").identificativo_tracking(
+        {"shipment_tracking_number": "033110019530002", "numeri_colli": []}
+    ) == "033110019530002"

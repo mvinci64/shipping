@@ -272,6 +272,15 @@ class CorriereBRT(Corriere):
         except (brt.BRTConfigError, brt.BRTAPIError) as exc:
             raise _tradotto(exc) from exc
 
+    def identificativo_tracking(self, spedizione: dict) -> str | None:
+        """Il parcelID del PRIMO collo, non `shipment_tracking_number`:
+        quello per BRT contiene il trackingByParcelID a 15 cifre, mentre
+        `GET /tracking/parcelID/{id}` vuole il segnacollo a 18 — quello
+        stampato sull'etichetta. Interrogarlo col numero sbagliato non dà
+        un errore chiaro, dà "non trovata"."""
+        numeri = spedizione.get("numeri_colli") or []
+        return numeri[0] if numeri else spedizione.get("shipment_tracking_number")
+
     def traccia(self, tracking_number: str) -> Tracciamento:
         """Il tracking BRT **nasce dopo la conferma della filiale**, non
         all'emissione dell'etichetta: prima di quel momento l'endpoint

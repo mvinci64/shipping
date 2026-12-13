@@ -414,7 +414,7 @@ def test_404_no_data_found_non_e_un_errore_da_mostrare(monkeypatch):
     assert riga.tracking_non_disponibile is True
     # l'errore resta leggibile (tooltip), ma la UI non lo colora di rosso
     assert riga.errore is not None
-    assert riga.stato_dhl is None
+    assert riga.stato_corriere is None
 
 
 def test_altri_errori_dhl_restano_errori(monkeypatch):

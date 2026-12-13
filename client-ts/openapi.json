@@ -1032,7 +1032,7 @@
     "/spedizioni/tracking": {
       "get": {
         "summary": "Tracking Spedizioni",
-        "description": "Stato di tracciamento DHL reale (sola lettura, nessun effetto) per\ntutte le spedizioni confermate/ritirate con consegna richiesta nel\nperiodo (default: oggi + 13 giorni). Una chiamata a DHL per spedizione\n— se una fallisce (es. tracking non ancora propagato appena dopo la\nconferma) le altre righe restano comunque valorizzate, l'errore va\nnel campo `errore` di quella riga soltanto.",
+        "description": "Stato di tracciamento reale (sola lettura, nessun effetto) per tutte\nle spedizioni confermate/ritirate con consegna richiesta nel periodo\n(default: oggi + 13 giorni).\n\n**Ogni riga va al SUO corriere**: una spedizione vecchia continua a\ntracciarsi con quello con cui è partita, e con quale numero si\ninterroga lo decide l'adapter — DHL traccia l'AWB, BRT il parcelID del\ncollo. Una chiamata per spedizione: se una fallisce le altre righe\nrestano valorizzate, l'errore va nel campo `errore` di quella riga.\n\nI due corrieri falliscono in modo diverso e la differenza va mostrata:\nDHL risponde 404 quando la spedizione non esiste **più**, BRT quando\nnon esiste **ancora** (la filiale non ha registrato il borderò).",
         "operationId": "tracking_spedizioni_spedizioni_tracking_get",
         "parameters": [
           {
@@ -1290,6 +1290,61 @@
                 "schema": {
                   "$ref": "#/components/schemas/SpedizioneResponse"
                 }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/spedizioni/bordero/{corriere}": {
+      "get": {
+        "summary": "Bordero Spedizioni",
+        "description": "Borderò di consegna al vettore, in due copie: tutte le spedizioni di\nquel corriere ancora in stato 'confermata', cioè con l'etichetta emessa\ne la merce ancora da noi.\n\nPer BRT non è un modulo di cortesia. È il documento che dice all'ufficio\npartenze quali spedizioni confermare sul nostro codice cliente, e —\ndetto da loro — **sostituisce a tutti i fini di legge i singoli DDT** se\nle forze dell'ordine fermano l'autista. Lo dobbiamo produrre noi: le\nspedizioni create via API non compaiono nella loro GUI.\n\nCon DHL non serve (il ritiro si prenota e si traccia dal loro sistema),\nma l'endpoint non lo vieta: un elenco di cosa si sta consegnando al\ncorriere è utile comunque, e il giorno che un autista lo chiedesse\nsarebbe peggio non averlo.",
+        "operationId": "bordero_spedizioni_spedizioni_bordero__corriere__get",
+        "parameters": [
+          {
+            "name": "corriere",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Corriere"
+            }
+          },
+          {
+            "name": "data_ritiro",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Data Ritiro"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
               }
             }
           },
@@ -2174,6 +2229,10 @@
             "type": "string",
             "title": "Stato"
           },
+          "corriere": {
+            "type": "string",
+            "title": "Corriere"
+          },
           "shipment_tracking_number": {
             "type": "string",
             "title": "Shipment Tracking Number"
@@ -2200,7 +2259,7 @@
             ],
             "title": "Tracking Url"
           },
-          "stato_dhl": {
+          "stato_corriere": {
             "anyOf": [
               {
                 "type": "string"
@@ -2209,7 +2268,7 @@
                 "type": "null"
               }
             ],
-            "title": "Stato Dhl"
+            "title": "Stato Corriere"
           },
           "consegna_stimata": {
             "anyOf": [
@@ -2285,10 +2344,11 @@
           "cliente",
           "data_consegna",
           "stato",
+          "corriere",
           "shipment_tracking_number",
           "dispatch_confirmation_number",
           "tracking_url",
-          "stato_dhl",
+          "stato_corriere",
           "consegna_stimata",
           "eventi",
           "errore"

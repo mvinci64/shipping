@@ -144,6 +144,16 @@ class Corriere:
         aspettiamo esattamente questo)."""
         raise NotImplementedError
 
+    def identificativo_tracking(self, spedizione: dict) -> str | None:
+        """Con quale numero si interroga il tracciamento di QUESTA
+        spedizione. Non è sempre `shipment_tracking_number`: DHL traccia
+        l'AWB, ma BRT numera il collo e vuole il parcelID a 18 cifre,
+        mentre `shipment_tracking_number` per BRT contiene il
+        trackingByParcelID a 15 — un altro codice. Lo decide l'adapter,
+        così il router non deve sapere come si chiamano i numeri di
+        nessuno."""
+        return spedizione.get("shipment_tracking_number")
+
     def traccia(self, tracking_number: str) -> Tracciamento:
         """Sola lettura: eventi, consegna stimata e peso rilevato."""
         raise NotImplementedError

@@ -882,14 +882,17 @@ class RigaTracking(BaseModel):
     order_number: str
     cliente: str
     data_consegna: str | None
-    stato: str  # 'confermata' | 'ritirata' (FSM nostra, non DHL)
+    stato: str  # 'confermata' | 'ritirata' (FSM nostra, non del corriere)
+    # Con quale corriere è partita QUESTA spedizione: va mostrato, perché
+    # cambia cosa significano gli stati e cosa si può fare dopo.
+    corriere: str
     shipment_tracking_number: str
     dispatch_confirmation_number: str | None
     tracking_url: str | None
-    stato_dhl: str | None
+    stato_corriere: str | None
     consegna_stimata: str | None
-    # Peso dichiarato da noi e peso rilevato da DHL, accanto: lo scarto è
-    # ciò su cui DHL fattura, e un peso rilevato MOLTO più basso del
+    # Peso dichiarato da noi e peso rilevato dal corriere, accanto: lo
+    # scarto è ciò su cui il corriere fattura, e un peso rilevato MOLTO più basso del
     # dichiarato è il segnale di un collo partito incompleto.
     peso_dichiarato_kg: float | None = None
     peso_rilevato_kg: float | None = None
@@ -910,12 +913,19 @@ class RigaTracking(BaseModel):
 def tracking_spedizioni(
     data_da: datetime.date | None = None, data_a: datetime.date | None = None,
 ) -> list[RigaTracking]:
-    """Stato di tracciamento DHL reale (sola lettura, nessun effetto) per
-    tutte le spedizioni confermate/ritirate con consegna richiesta nel
-    periodo (default: oggi + 13 giorni). Una chiamata a DHL per spedizione
-    — se una fallisce (es. tracking non ancora propagato appena dopo la
-    conferma) le altre righe restano comunque valorizzate, l'errore va
-    nel campo `errore` di quella riga soltanto."""
+    """Stato di tracciamento reale (sola lettura, nessun effetto) per tutte
+    le spedizioni confermate/ritirate con consegna richiesta nel periodo
+    (default: oggi + 13 giorni).
+
+    **Ogni riga va al SUO corriere**: una spedizione vecchia continua a
+    tracciarsi con quello con cui è partita, e con quale numero si
+    interroga lo decide l'adapter — DHL traccia l'AWB, BRT il parcelID del
+    collo. Una chiamata per spedizione: se una fallisce le altre righe
+    restano valorizzate, l'errore va nel campo `errore` di quella riga.
+
+    I due corrieri falliscono in modo diverso e la differenza va mostrata:
+    DHL risponde 404 quando la spedizione non esiste **più**, BRT quando
+    non esiste **ancora** (la filiale non ha registrato il borderò)."""
     oggi = datetime.date.today()
     data_da = data_da or oggi
     data_a = data_a or (oggi + datetime.timedelta(days=13))
@@ -925,23 +935,33 @@ def tracking_spedizioni(
     righe = []
     for s in db.fetch_spedizioni_tracciabili(data_da, data_a):
         peso_rilevato = None
+        adapter = corrieri.per_nome(s.get("corriere"))
         try:
-            tracking = corrieri.per_nome(s.get("corriere")).traccia(s["shipment_tracking_number"])
-            stato_dhl, consegna_stimata, errore = tracking.stato, tracking.consegna_stimata, None
+            identificativo = adapter.identificativo_tracking(s)
+            if not identificativo:
+                raise corrieri.CorriereError(
+                    f"Nessun numero con cui interrogare {adapter.nome.upper()}", status_code=404
+                )
+            tracking = adapter.traccia(identificativo)
+            stato_corriere, consegna_stimata, errore = tracking.stato, tracking.consegna_stimata, None
             eventi = [{"data": e.data, "descrizione": e.descrizione} for e in tracking.eventi]
             peso_rilevato = tracking.peso_rilevato_kg
             non_disponibile = False
         except corrieri.CorriereError as exc:
-            stato_dhl, consegna_stimata, eventi, errore = None, None, [], str(exc)
-            # 404 = il corriere non ha (più) quella spedizione: nessuna
-            # azione possibile, quindi non va mostrato come errore rosso.
+            stato_corriere, consegna_stimata, eventi, errore = None, None, [], str(exc)
+            # 404 = il corriere non ha quella spedizione, e non è un
+            # errore da guardare. Ma il motivo cambia col corriere: DHL
+            # non ce l'ha PIÙ (tracking scaduto), BRT non ce l'ha ANCORA
+            # (la filiale non ha registrato il borderò). Il testo esatto
+            # resta in `errore`, che l'interfaccia mostra.
             non_disponibile = exc.status_code == 404
         dichiarato = round(sum(float(p) for p in s["pesi_scatoloni_kg"]), 3) if s.get("pesi_scatoloni_kg") else None
         righe.append(RigaTracking(
             order_number=s["order_number"], cliente=s["cliente"], data_consegna=s["data_consegna"],
-            stato=s["stato"], shipment_tracking_number=s["shipment_tracking_number"],
+            stato=s["stato"], corriere=adapter.nome,
+            shipment_tracking_number=s["shipment_tracking_number"],
             dispatch_confirmation_number=s["dispatch_confirmation_number"], tracking_url=s["tracking_url"],
-            stato_dhl=stato_dhl, consegna_stimata=consegna_stimata,
+            stato_corriere=stato_corriere, consegna_stimata=consegna_stimata,
             peso_dichiarato_kg=dichiarato, peso_rilevato_kg=peso_rilevato,
             scarto_peso_kg=(round(peso_rilevato - dichiarato, 3)
                             if peso_rilevato is not None and dichiarato is not None else None),
