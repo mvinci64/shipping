@@ -168,7 +168,7 @@ def fetch_destinatario(order_number: str) -> dict | None:
                    c.country, c.email, c.cap,
                    c.shipping_cap, c.shipping_city, c.shipping_province,
                    COALESCE(NULLIF(c.phone, ''), a.tel, a.cell) AS telefono,
-                   i.insegna
+                   i.insegna, c.closed_days
             FROM viscotta.orders o
             JOIN viscotta.customers c ON c.id = o.customer_id
             LEFT JOIN easyfatt.tanagrafica a ON a.codanagr = c.code
@@ -180,7 +180,8 @@ def fetch_destinatario(order_number: str) -> dict | None:
     if row is None:
         return None
     (nome, indirizzo, citta, provincia, paese, email, cap,
-     shipping_cap, shipping_city, shipping_province, telefono, insegna) = row
+     shipping_cap, shipping_city, shipping_province, telefono, insegna,
+     giorni_chiusura) = row
     return {
         "nome": nome,
         "indirizzo": indirizzo,
@@ -191,6 +192,11 @@ def fetch_destinatario(order_number: str) -> dict | None:
         "cap": cap or None,
         "telefono": telefono,
         "insegna": insegna or None,
+        # Giorno di chiusura del negozio, testo libero scritto dagli agenti
+        # ("LUNEDI'", "GIOVEDI' POM.", "mercoledì pomeriggio"): 54 clienti
+        # su 239 ce l'hanno. Era a sistema da sempre e non lo leggeva
+        # nessuno — vedi app/chiusure.py.
+        "giorni_chiusura": giorni_chiusura or None,
         # Destinazione DICHIARATA (migration 016 del Portal): quando è
         # valorizzata è quella autorevole e vince sulla sede — vedi
         # _destinazione() in routers/spedizioni.py. NULL = non dichiarata.

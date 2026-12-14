@@ -120,3 +120,47 @@ def test_consolidata_senza_riga_spese_nomina_tutti_gli_ordini():
 
 def test_sku_spese_riconosciuto_anche_minuscolo_o_con_spazi():
     assert _avvisi_bozza([_ordine("ORD-1", " sp ")], 117.48) == []
+
+
+# ------------------------------- consegna in un giorno di chiusura
+
+def test_avviso_consegna_a_negozio_chiuso():
+    """customers.closed_days era a sistema dal primo giorno e non lo
+    leggeva nessuno: 54 clienti valorizzati, otto consegne richieste in un
+    giorno di chiusura e sette avvenute. Caso vero: FIORAVANZO ALESSANDRO,
+    chiuso il mercoledì, consegnato mercoledì 28 ottobre 2026."""
+    import datetime
+
+    from app.chiusure import avviso_consegna
+
+    avviso = avviso_consegna("MERCOLEDI'", datetime.date(2026, 10, 28))
+    assert avviso is not None and "CHIUSO" in avviso
+    # martedì va benissimo
+    assert avviso_consegna("MERCOLEDI'", datetime.date(2026, 10, 27)) is None
+
+
+def test_chiusura_parziale_avvisa_piu_piano():
+    """'GIOVEDI' POM.' non è chiuso tutto il giorno: il corriere consegna
+    di norma la mattina, quindi l'avviso c'è ma non dice saracinesca."""
+    import datetime
+
+    from app.chiusure import avviso_consegna
+
+    avviso = avviso_consegna("GIOVEDI' POM.", datetime.date(2026, 10, 29))
+    assert avviso is not None
+    assert "parziale" in avviso and "saracinesca" not in avviso
+
+
+def test_due_giorni_nella_stessa_riga():
+    """'MAR. e GIO. POM.' è un valore reale in anagrafica: due giorni."""
+    from app.chiusure import giorni_chiusi
+
+    giorni, parziale = giorni_chiusi("MAR. e GIO. POM.")
+    assert giorni == {1, 3} and parziale is True
+
+
+def test_closed_days_vuoto_non_avvisa():
+    from app.chiusure import giorni_chiusi
+
+    assert giorni_chiusi(None) == (set(), False)
+    assert giorni_chiusi("   ") == (set(), False)

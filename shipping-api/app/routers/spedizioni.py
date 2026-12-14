@@ -5,7 +5,7 @@ import re
 from fastapi import APIRouter, HTTPException, Response
 from pydantic import BaseModel
 
-from app import bordero_brt, corrieri, db
+from app import bordero_brt, chiusure, corrieri, db
 from app.routers.cartonizzazioni import _cartonize_ordine_reale, _stato_colli
 
 router = APIRouter()
@@ -249,7 +249,9 @@ def _vieta_tassativa_con_contrassegno(product_code: str | None, contrassegno_eur
 SKU_SPESE_TRASPORTO = ("SP", "SPEX")
 
 
-def _avvisi_bozza(ordini: list[dict], contrassegno_eur: float | None) -> list[str]:
+def _avvisi_bozza(
+    ordini: list[dict], contrassegno_eur: float | None, destinatario: dict | None = None,
+) -> list[str]:
     """Segnalazioni da mostrare a chi guarda la bozza, senza bloccare.
 
     Contrassegno senza riga spese di trasporto: il contributo spese nasce
@@ -262,17 +264,37 @@ def _avvisi_bozza(ordini: list[dict], contrassegno_eur: float | None) -> list[st
     `--transport=N`: quando la riga c'è, grand_total la comprende e il
     contrassegno torna da solo.
 
-    Avviso e non blocco di proposito: un ordine può legittimamente non
-    avere spese di trasporto, e un blocco produrrebbe righe `SP` a zero
-    messe solo per far passare il controllo."""
+    Consegna in un giorno di chiusura: `customers.closed_days` dice quando
+    il negozio è chiuso, 54 clienti su 239 ce l'hanno — e nessuno lo
+    leggeva. Misurato il 14/12/2026: otto consegne richieste in un giorno
+    di chiusura e sette avvenute, fra cui FIORAVANZO ALESSANDRO, chiuso il
+    mercoledì, consegnato mercoledì 28 ottobre. Vedi app/chiusure.py.
+
+    Avvisi e non blocchi di proposito: un ordine può legittimamente non
+    avere spese di trasporto, e un cliente può aver chiesto apposta la
+    consegna nel giorno di chiusura perché quel giorno c'è comunque
+    qualcuno. Un blocco produrrebbe righe `SP` a zero messe solo per far
+    passare il controllo."""
+    avvisi: list[str] = []
+
+    if destinatario and destinatario.get("giorni_chiusura"):
+        for ordine in ordini:
+            consegna = ordine.get("data_consegna")
+            if isinstance(consegna, str):
+                consegna = datetime.date.fromisoformat(consegna)
+            avviso = chiusure.avviso_consegna(destinatario["giorni_chiusura"], consegna)
+            if avviso:
+                avvisi.append(avviso)
+                break
+
     if contrassegno_eur is None:
-        return []
+        return avvisi
     for ordine in ordini:
         for riga in ordine["righe"]:
             if riga["sku"].strip().upper() in SKU_SPESE_TRASPORTO:
-                return []
+                return avvisi
     numeri = ", ".join(o["order_number"] for o in ordini)
-    return [
+    return avvisi + [
         f"Contrassegno di {contrassegno_eur:.2f} € su un ordine senza riga spese di trasporto "
         f"({numeri}): se in fattura compare il contributo spese (codice SP), il corriere incasserà "
         "meno del fatturato. Controllare la fattura prima di confermare, e in caso usare "
@@ -677,7 +699,7 @@ def crea_bozza_spedizione(
     return SpedizioneResponse(
         **bozza,
         contrassegno_eur=contrassegno,
-        avvisi=_avvisi_bozza([o for o in ordini_bozza if o], contrassegno),
+        avvisi=_avvisi_bozza([o for o in ordini_bozza if o], contrassegno, destinatario),
     )
 
 
