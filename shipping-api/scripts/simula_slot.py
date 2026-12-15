@@ -19,8 +19,15 @@ Vincoli applicati:
   - consegna stimata = partenza + 2 giorni lavorativi, accettata anche a 3;
   - la consegna non deve cadere nel giorno di CHIUSURA del destinatario
     (viscotta.customers.closed_days, vedi app/chiusure.py);
-  - fra i giorni ammissibili si sceglie quello MENO carico: e' il
-    livellamento, ed e' tutta la differenza con una formula fissa.
+  - fra i giorni ammissibili si riempie A GIRI: primo giro lunedi',
+    martedi', mercoledi'; poi secondo giro, e cosi' via fino a dieci.
+    Il numero del giro E' il numero di slot (1-10), ed e' anche la
+    PRIORITA' di quel giorno: lo slot 1 si imballa per primo.
+
+Quello che la prenotazione deve restituire (decisione del titolare,
+15/12/2026) non e' solo "c'e' posto": e' **data di partenza + numero di
+slot**. Il cliente sa quando parte la sua merce e in che posizione; il
+laboratorio sa in che ordine imballare.
 """
 import argparse
 import collections
@@ -83,26 +90,39 @@ def simula(anno: int, mese: int, slot: int, verbose: bool = True) -> dict:
                         candidati.append((giorno, arrivo))
                         break
             giorno += datetime.timedelta(days=1)
+        # Riempimento a giri: fra i giorni ammissibili vince quello che
+        # sta nel giro piu' basso; a parita' di giro, il piu' vicino nel
+        # tempo — che dentro una settimana vuol dire lunedi', poi
+        # martedi', poi mercoledi'. Il giro assegnato e' il numero di slot.
         liberi = [(occupati[g], g, a) for g, a in candidati if occupati[g] < slot]
         if not liberi:
             respinti.append((numero, cliente, consegna, inizio, fine))
             continue
         _, scelto, arrivo = min(liberi)
         occupati[scelto] += 1
-        assegnati.append((numero, cliente, consegna, scelto, arrivo))
+        numero_slot = occupati[scelto]
+        assegnati.append((numero, cliente, consegna, scelto, numero_slot, arrivo))
 
     if verbose:
         print(f"=== {anno}-{mese:02d} · {len(ordini)} ordini · tetto {slot}/giorno lun-mer ===")
         print(f"assegnati: {len(assegnati)} · non collocabili: {len(respinti)}\n")
-        print("carico per giorno di partenza:")
+        print("carico per giorno di partenza (slot occupati):")
         for g in sorted(occupati):
             print(f"   {g} {GIORNI[g.weekday()]}  {occupati[g]:2}/{slot}  {'█'*occupati[g]}")
+        picco = max(occupati.values()) if occupati else 0
+        print(f"\n   slot massimo assegnato: {picco} su {slot}")
+        print("\ncosa restituirebbe la prenotazione (prime 12):")
+        print(f"   {'ordine':26} {'cliente':28} {'parte':12} {'slot':>4}  consegna")
+        for numero, cliente, consegna, giorno, posizione, arrivo in assegnati[:12]:
+            print(f"   {numero:26} {cliente[:27]:28} {giorno} {GIORNI[giorno.weekday()]} "
+                  f"{posizione:4}  {arrivo} {GIORNI[arrivo.weekday()]}")
         if respinti:
             print("\nnon collocabili:")
             for numero, cliente, consegna, i, f in respinti:
                 print(f"   {numero}  {cliente[:30]:30} consegna {consegna} · finestra {i}→{f}")
     return {"ordini": len(ordini), "assegnati": len(assegnati),
-            "respinti": len(respinti), "occupati": dict(occupati)}
+            "respinti": len(respinti), "occupati": dict(occupati),
+            "assegnazioni": assegnati}
 
 
 if __name__ == "__main__":
