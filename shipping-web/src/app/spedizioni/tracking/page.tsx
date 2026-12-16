@@ -155,11 +155,24 @@ export default async function TrackingSpedizioni({
                            DHL non ce l'ha PIU' (tracking scaduto), BRT non
                            ce l'ha ANCORA, perche' la filiale registra il
                            borderò la sera del ritiro. Dirlo male manderebbe
-                           a cercare un guasto che non c'e'. */
+                           a cercare un guasto che non c'e'.
+
+                           ATTENZIONE (16/12/2026): "in attesa di conferma
+                           BRT" si dice SOLO finche' il collo non e'
+                           partito. Su una spedizione gia' ritirata quella
+                           frase e' falsa - il borderò e' stato registrato
+                           da giorni - e rassicura su un'attesa che non
+                           esiste: il -57 di BRT, li', vuol dire che stiamo
+                           interrogando il tracking con un identificativo
+                           che non accetta. Finche' non sappiamo quale sia
+                           il numero giusto, meglio dire che il dato non
+                           c'e' che inventarne il motivo. */
                         <span className="text-zinc-500 dark:text-zinc-400" title={riga.errore ?? undefined}>
-                          {riga.corriere === "brt"
-                            ? "in attesa di conferma BRT"
-                            : "tracking non più disponibile"}
+                          {riga.corriere !== "brt"
+                            ? "tracking non più disponibile"
+                            : riga.stato === "ritirata"
+                              ? "tracciamento BRT non disponibile"
+                              : "in attesa di conferma BRT"}
                         </span>
                       ) : riga.errore ? (
                         <span className="text-red-700 dark:text-red-400" title={riga.errore}>
