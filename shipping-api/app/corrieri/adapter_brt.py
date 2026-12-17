@@ -35,13 +35,21 @@ from app.corrieri.base import (
 )
 
 
-# Pagina pubblica di tracciabilità BRT. NON dedotta da noi: è la forma che
-# Shopify ha costruito da sola quando le abbiamo dichiarato company "BRT" e
-# il segnacollo, cioè viene dal registro corrieri di Shopify. È anche l'URL
-# che è partito nella mail alla cliente dell'ordine #1016, quindi è quello
-# che il destinatario vede davvero. Resta da confermare cliccandolo: la
-# pagina è in JavaScript e non si verifica da riga di comando.
-TRACKING_URL = "https://services.brt.it/it/tracking?OP=N&CD={parcel_id}"
+# Pagina pubblica di tracciabilità BRT. La FORMA è confermata (verificata
+# cliccandola il 17/12/2026: con il numero giusto apre la spedizione), il
+# NUMERO no: `CD` vuole il **numero di spedizione** BRT — 14 cifre, quello
+# che si legge nella loro app — e non il `parcelID` del collo che ci
+# restituiscono all'emissione.
+#
+# Il guaio è che quel numero **BRT non ce lo dà**: la risposta di creazione
+# porta `parcelID` (18 cifre), `trackingByParcelID` (15) e
+# `parcelNumberGeoPost`, e il numero di spedizione non è nessuno dei tre né
+# si deriva da loro (caso SINE, ORD-20261209-9775: i nostri segnacolli sono
+# 0330300195300033xx, il loro numero è 08453110545512). Finché non ce lo
+# restituiscono, un link costruito dal parcelID porta il destinatario su una
+# pagina che non trova niente — e un link rotto è peggio di nessun link,
+# perché sembra che il tracciamento ci sia.
+TRACKING_URL = "https://services.brt.it/it/tracking?OP=N&CD={numero_spedizione}"
 
 
 def _tradotto(exc: Exception) -> CorriereError:
@@ -247,7 +255,11 @@ class CorriereBRT(Corriere):
         return Emissione(
             tracking_number=etichette[0].get("trackingByParcelID") or etichette[0]["parcelID"],
             etichetta_pdf=_pdf_unico(etichette),
-            tracking_url=TRACKING_URL.format(parcel_id=etichette[0]["parcelID"]),
+            # Vuoto di proposito: vedi TRACKING_URL. Il numero che la pagina
+            # vuole non è fra quelli che BRT ci restituisce, e il parcelID
+            # apre una pagina vuota. L'interfaccia mostra il segnacollo senza
+            # link finché non abbiamo il numero di spedizione.
+            tracking_url="",
             numeri_colli=[e["parcelID"] for e in etichette if e.get("parcelID")],
         )
 

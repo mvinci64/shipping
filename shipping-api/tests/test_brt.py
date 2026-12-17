@@ -267,9 +267,14 @@ def test_crea_restituisce_segnacolli_e_un_pdf_per_collo(monkeypatch):
     assert len(emissione.numeri_colli) == 3
     assert emissione.tracking_number == "033033019530010"
     assert len(PdfReader(io.BytesIO(emissione.etichetta_pdf)).pages) == 3
-    # L'URL non è dedotto da noi: è la forma del registro corrieri di
-    # Shopify, la stessa che vede il destinatario nella mail.
-    assert emissione.tracking_url.endswith(emissione.numeri_colli[0])
+    # Nessun URL di tracciamento, e non e' una dimenticanza: la pagina BRT
+    # vuole il **numero di spedizione** (14 cifre, quello della loro app) e
+    # BRT non ce lo restituisce - ne' il parcelID ne' il trackingByParcelID
+    # lo sono. Verificato il 17/12/2026 su SINE (ORD-20261209-9775): col
+    # numero giusto la pagina apre la spedizione, col nostro segnacollo no.
+    # Un link rotto e' peggio di nessun link: sembra che il tracciamento ci
+    # sia. L'interfaccia mostra il segnacollo senza link.
+    assert emissione.tracking_url == ""
 
 
 def test_pickup_brt_non_prenota_nulla():
