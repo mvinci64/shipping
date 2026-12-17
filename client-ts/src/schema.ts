@@ -1054,6 +1054,11 @@ export interface components {
             corriere: string;
             /** Shipment Tracking Number */
             shipment_tracking_number: string;
+            /**
+             * Numeri Colli
+             * @default []
+             */
+            numeri_colli: string[];
             /** Dispatch Confirmation Number */
             dispatch_confirmation_number: string | null;
             /** Tracking Url */

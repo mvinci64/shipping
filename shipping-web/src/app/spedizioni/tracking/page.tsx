@@ -97,12 +97,13 @@ export default async function TrackingSpedizioni({
             <table className="w-full min-w-[900px] table-fixed text-left text-sm">
               <colgroup>
                 <col className="w-[8%]" />
-                <col className="w-[16%]" />
-                <col className="w-[16%]" />
+                <col className="w-[15%]" />
+                <col className="w-[15%]" />
+                <col className="w-[8%]" />
+                <col className="w-[17%]" />
                 <col className="w-[11%]" />
-                <col className="w-[14%]" />
-                <col className="w-[21%]" />
-                <col className="w-[14%]" />
+                <col className="w-[15%]" />
+                <col className="w-[11%]" />
               </colgroup>
               <thead className="bg-zinc-100 text-zinc-600 dark:bg-zinc-900 dark:text-zinc-400">
                 <tr>
@@ -136,13 +137,29 @@ export default async function TrackingSpedizioni({
                         {riga.corriere}
                       </span>
                     </td>
-                    <td className="whitespace-nowrap px-4 py-2 font-mono text-xs text-zinc-700 dark:text-zinc-300">
-                      {riga.tracking_url ? (
-                        <a href={riga.tracking_url} target="_blank" className="hover:underline">
+                    {/* Il riferimento da mostrare NON e' sempre
+                        `shipment_tracking_number`. Con DHL quello e' l'AWB, ed
+                        e' giusto. Con BRT e' il `trackingByParcelID` a 15
+                        cifre, cioe' il segnacollo troncato delle ultime 3
+                        (033030019530003 per il collo 033030019530003305): non
+                        e' stampato su nessuna etichetta, la pagina pubblica
+                        BRT non lo accetta e in filiale non lo sanno leggere.
+                        Mostrarlo voleva dire dare al reparto un numero con cui
+                        non si puo' fare niente. I segnacolli in `numeri_colli`
+                        sono invece quelli sull'etichetta, uno per collo. */}
+                    <td className="px-4 py-2 font-mono text-xs text-zinc-700 dark:text-zinc-300">
+                      {riga.numeri_colli.length > 0 ? (
+                        <ul>
+                          {riga.numeri_colli.map((segnacollo) => (
+                            <li key={segnacollo} className="whitespace-nowrap">{segnacollo}</li>
+                          ))}
+                        </ul>
+                      ) : riga.tracking_url ? (
+                        <a href={riga.tracking_url} target="_blank" className="whitespace-nowrap hover:underline">
                           {riga.shipment_tracking_number}
                         </a>
                       ) : (
-                        riga.shipment_tracking_number
+                        <span className="whitespace-nowrap">{riga.shipment_tracking_number}</span>
                       )}
                     </td>
                     <td className="whitespace-nowrap px-4 py-2 font-mono text-xs text-zinc-500 dark:text-zinc-400">

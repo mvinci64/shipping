@@ -20,6 +20,7 @@ from app.corrieri.adapter_brt import (
     _riferimento_alfanumerico,
 )
 from app.corrieri.base import CorriereError, Destinazione
+from app.routers.spedizioni import RigaTracking
 
 
 # --------------------------------------------------------------- aiuti
@@ -483,3 +484,39 @@ def test_tracking_brt_senza_segnacolli_ricade_sul_numero_spedizione():
     assert per_nome("brt").identificativo_tracking(
         {"shipment_tracking_number": "033110019530002", "numeri_colli": []}
     ) == "033110019530002"
+
+
+def test_riga_tracking_porta_i_segnacolli_in_pagina():
+    """Il numero che l'interfaccia mostrava per BRT era inutilizzabile: il
+    `trackingByParcelID` a 15 cifre e' il segnacollo troncato delle ultime 3
+    (033030019530003 per il collo 033030019530003305), non e' stampato su
+    nessuna etichetta e la pagina pubblica BRT non lo accetta. I segnacolli
+    c'erano gia' nel database e si fermavano nel router: `identificativo_tracking`
+    li usava per interrogare il corriere ma `RigaTracking` non li esponeva,
+    quindi non entravano nell'OpenAPI e la pagina non poteva mostrarli.
+    Caso reale SINE, ORD-20261209-9775 (17/12/2026)."""
+    riga = RigaTracking(
+        order_number="ORD-20261209-9775", cliente="SINE DI GIUNTA FRANCESCA",
+        data_consegna="2026-12-16", stato="ritirata", corriere="brt",
+        shipment_tracking_number="033030019530003",
+        numeri_colli=["033030019530003305", "033030019530004303"],
+        dispatch_confirmation_number=None, tracking_url="",
+        stato_corriere=None, consegna_stimata=None, eventi=[], errore=None,
+    )
+    assert riga.numeri_colli == ["033030019530003305", "033030019530004303"]
+    # il segnacollo mostrato contiene il numero troncato, non viceversa
+    assert riga.numeri_colli[0].startswith(riga.shipment_tracking_number)
+
+
+def test_riga_tracking_dhl_resta_senza_segnacolli():
+    """DHL numera la SPEDIZIONE, non il collo: `numeri_colli` resta vuoto e
+    l'interfaccia deve continuare a mostrare l'AWB. Senza questo, il campo
+    nuovo svuoterebbe la colonna per il corriere principale."""
+    riga = RigaTracking(
+        order_number="ORD-20261119-1234", cliente="UN CLIENTE",
+        data_consegna="2026-12-16", stato="ritirata", corriere="dhl",
+        shipment_tracking_number="6972083941",
+        dispatch_confirmation_number="PRG123", tracking_url="https://www.dhl.com/track",
+        stato_corriere="Delivered", consegna_stimata=None, eventi=[], errore=None,
+    )
+    assert riga.numeri_colli == []

@@ -909,6 +909,15 @@ class RigaTracking(BaseModel):
     # cambia cosa significano gli stati e cosa si può fare dopo.
     corriere: str
     shipment_tracking_number: str
+    # Segnacolli per collo, uno per scatolone. Con BRT sono gli UNICI
+    # riferimenti utili: `shipment_tracking_number` li' e' il
+    # `trackingByParcelID` a 15 cifre, cioe' il segnacollo troncato delle
+    # ultime 3 (033030019530003 sta a 033030019530003305) — un numero che
+    # non e' stampato su nessuna etichetta e che la pagina pubblica BRT non
+    # accetta. Questi invece sono quelli che il reparto legge sull'etichetta
+    # e gli unici che `GET /tracking/parcelID` riconosce. DHL non li
+    # valorizza: li' il riferimento e' l'AWB.
+    numeri_colli: list[str] = []
     dispatch_confirmation_number: str | None
     tracking_url: str | None
     stato_corriere: str | None
@@ -982,6 +991,7 @@ def tracking_spedizioni(
             order_number=s["order_number"], cliente=s["cliente"], data_consegna=s["data_consegna"],
             stato=s["stato"], corriere=adapter.nome,
             shipment_tracking_number=s["shipment_tracking_number"],
+            numeri_colli=s.get("numeri_colli") or [],
             dispatch_confirmation_number=s["dispatch_confirmation_number"], tracking_url=s["tracking_url"],
             stato_corriere=stato_corriere, consegna_stimata=consegna_stimata,
             peso_dichiarato_kg=dichiarato, peso_rilevato_kg=peso_rilevato,

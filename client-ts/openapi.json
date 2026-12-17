@@ -2237,6 +2237,14 @@
             "type": "string",
             "title": "Shipment Tracking Number"
           },
+          "numeri_colli": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Numeri Colli",
+            "default": []
+          },
           "dispatch_confirmation_number": {
             "anyOf": [
               {
