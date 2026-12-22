@@ -128,7 +128,18 @@ export default async function TrackingSpedizioni({
                         {riga.order_number}
                       </Link>
                     </td>
-                    <td className="break-words px-4 py-2 text-zinc-900 dark:text-zinc-100">{riga.cliente}</td>
+                    {/* Senza ordine nel Portal il nome non ce l'abbiamo:
+                        `spedizioni` non porta snapshot del destinatario.
+                        Si dice che manca invece di lasciare la cella vuota,
+                        che si legge come un difetto di caricamento. Caso
+                        reale SHOPIFY-1016. */}
+                    <td className="break-words px-4 py-2 text-zinc-900 dark:text-zinc-100">
+                      {riga.cliente ?? (
+                        <span className="text-zinc-400 dark:text-zinc-500" title="Spedizione senza ordine nel Portal: il destinatario non è in anagrafica">
+                          non in anagrafica
+                        </span>
+                      )}
+                    </td>
                     {/* Con due corrieri lo stato va letto sapendo di chi e':
                         "in attesa" significa cose diverse, e cambia anche
                         cosa si puo' ancora fare sulla spedizione. */}

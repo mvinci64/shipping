@@ -1117,23 +1117,45 @@ def fetch_spedizioni_tracciabili(data_da, data_a) -> list[dict]:
     produce una riga per OGNI suo ordine, capofila e aggregati, tutte con
     lo stesso tracking number: cercando il secondo ordine di un cliente
     consolidato si trova comunque la spedizione che lo trasporta, invece
-    di non trovare nulla."""
+    di non trovare nulla.
+
+    **LEFT JOIN su `orders` e `customers`, non INNER** (22/12/2026). Con
+    l'inner join una spedizione il cui ordine non viene dal Portal spariva
+    dalla lista: `SHOPIFY-1016` e' partita con BRT il 09/12 e non compariva
+    affatto. Una spedizione che non si vede e' peggio di una che si vede
+    con un numero sbagliato - sul numero sbagliato qualcuno inciampa, su
+    quella che manca no, e infatti non se n'era accorto nessuno finche' non
+    abbiamo contato le spedizioni BRT e ne sono uscite due invece di una.
+
+    Per la stessa ragione la data del periodo e' un `coalesce`: senza riga
+    in `orders` non c'e' `requested_delivery_date`, e filtrare su una
+    colonna NULL avrebbe rimesso fuori la riga appena fatta entrare,
+    stavolta in silenzio dentro una query che dichiara di includerla. Si
+    ricade sulle date della spedizione, che per una gia' partita sono
+    l'unica cosa che abbiamo.
+
+    Il cliente resta `None`: `spedizioni` non porta nessuno snapshot del
+    destinatario, quindi per un ordine fuori Portal non abbiamo il nome.
+    Si dice che non c'e', non si inventa."""
     with get_connection() as conn:
         rows = conn.execute(
             """
             SELECT DISTINCT ON (so.order_number)
                 so.order_number, c.company_name, s.stato,
                 s.shipment_tracking_number, s.dispatch_confirmation_number,
-                s.tracking_url, o.requested_delivery_date, s.pesi_scatoloni_kg,
-                s.corriere, s.numeri_colli
+                s.tracking_url,
+                coalesce(o.requested_delivery_date,
+                         s.ritirata_at::date, s.confermata_at::date) AS data_consegna,
+                s.pesi_scatoloni_kg, s.corriere, s.numeri_colli
             FROM viscotta.spedizioni s
             CROSS JOIN LATERAL unnest(ARRAY[s.order_number] || s.ordini_aggregati)
                 AS so(order_number)
-            JOIN viscotta.orders o ON o.order_number = so.order_number
-            JOIN viscotta.customers c ON c.id = o.customer_id
+            LEFT JOIN viscotta.orders o ON o.order_number = so.order_number
+            LEFT JOIN viscotta.customers c ON c.id = o.customer_id
             WHERE s.stato IN ('confermata', 'ritirata')
               AND s.shipment_tracking_number IS NOT NULL
-              AND o.requested_delivery_date BETWEEN %s AND %s
+              AND coalesce(o.requested_delivery_date,
+                           s.ritirata_at::date, s.confermata_at::date) BETWEEN %s AND %s
             ORDER BY so.order_number, s.creata_at DESC
             """,
             (data_da, data_a),

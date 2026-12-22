@@ -520,3 +520,23 @@ def test_riga_tracking_dhl_resta_senza_segnacolli():
         stato_corriere="Delivered", consegna_stimata=None, eventi=[], errore=None,
     )
     assert riga.numeri_colli == []
+
+
+def test_riga_tracking_senza_ordine_nel_portal():
+    """Una spedizione il cui ordine non viene dal Portal deve comparire lo
+    stesso nella lista: con l'inner join su `orders`/`customers` SHOPIFY-1016
+    - partita con BRT il 09/12/2026 - non compariva affatto, e una spedizione
+    che non si vede e' peggio di una che si vede col numero sbagliato: sul
+    numero sbagliato qualcuno inciampa, su quella che manca no. Il cliente
+    resta None perche' `spedizioni` non porta snapshot del destinatario: si
+    dice che non c'e', non si inventa."""
+    riga = RigaTracking(
+        order_number="SHOPIFY-1016", cliente=None, data_consegna="2026-12-09",
+        stato="ritirata", corriere="brt",
+        shipment_tracking_number="033110019530002",
+        numeri_colli=["033110019530002151"],
+        dispatch_confirmation_number=None, tracking_url="",
+        stato_corriere=None, consegna_stimata=None, eventi=[], errore=None,
+    )
+    assert riga.cliente is None
+    assert riga.order_number == "SHOPIFY-1016"

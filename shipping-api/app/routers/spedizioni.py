@@ -902,7 +902,12 @@ class EventoTracking(BaseModel):
 
 class RigaTracking(BaseModel):
     order_number: str
-    cliente: str
+    #: None quando la spedizione non ha un ordine nel Portal (caso reale
+    #: SHOPIFY-1016): `spedizioni` non porta snapshot del destinatario,
+    #: quindi il nome non ce l'abbiamo. Si dice che non c'e', non si
+    #: inventa - un nome messo a caso in una lista operativa diventa il
+    #: nome con cui qualcuno cerca il pacco.
+    cliente: str | None
     data_consegna: str | None
     stato: str  # 'confermata' | 'ritirata' (FSM nostra, non del corriere)
     # Con quale corriere è partita QUESTA spedizione: va mostrato, perché

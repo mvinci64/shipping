@@ -1100,7 +1100,7 @@ export interface components {
             /** Order Number */
             order_number: string;
             /** Cliente */
-            cliente: string;
+            cliente: string | null;
             /** Data Consegna */
             data_consegna: string | null;
             /** Stato */

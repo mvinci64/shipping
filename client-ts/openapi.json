@@ -2370,7 +2370,14 @@
             "title": "Order Number"
           },
           "cliente": {
-            "type": "string",
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Cliente"
           },
           "data_consegna": {
