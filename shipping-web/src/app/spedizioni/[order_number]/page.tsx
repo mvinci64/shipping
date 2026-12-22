@@ -327,6 +327,47 @@ export default async function DettaglioSpedizione({
             </div>
           )}
 
+          {/* Dove la merce e' DAVVERO andata. Non si rilegge da `customers`:
+              l'anagrafica cambia, e una spedizione gia' partita riletta oggi
+              mostrerebbe l'indirizzo di adesso. Caso reale GLI AMICI DEL GALLI,
+              partita per Turate e che da anagrafica "risulta" diretta a
+              Saronno, con due tentativi falliti sulla filiale di Como a
+              dimostrare il contrario. */}
+          {spedizione.data && (stato === "confermata" || stato === "ritirata") && (
+            spedizione.data.destinazione ? (
+              <div className="mt-3 rounded border border-zinc-200 bg-white p-3 text-sm dark:border-zinc-800 dark:bg-zinc-950">
+                <div className="text-xs uppercase tracking-wide text-zinc-500 dark:text-zinc-400">
+                  Destinazione sull&apos;etichetta
+                </div>
+                <div className="mt-1 text-zinc-900 dark:text-zinc-100">
+                  {String(spedizione.data.destinazione.nome ?? "")}
+                  {spedizione.data.destinazione.contatto ? (
+                    <span className="text-zinc-500 dark:text-zinc-400">
+                      {" "}(c/o {String(spedizione.data.destinazione.contatto)})
+                    </span>
+                  ) : null}
+                </div>
+                <div className="text-zinc-700 dark:text-zinc-300">
+                  {String(spedizione.data.destinazione.indirizzo ?? "")}
+                </div>
+                <div className="text-zinc-700 dark:text-zinc-300">
+                  {String(spedizione.data.destinazione.cap ?? "")}{" "}
+                  {String(spedizione.data.destinazione.citta ?? "")}
+                  {spedizione.data.destinazione.provincia
+                    ? ` (${String(spedizione.data.destinazione.provincia)})`
+                    : ""}{" "}
+                  {String(spedizione.data.destinazione.paese ?? "")}
+                </div>
+              </div>
+            ) : (
+              <p className="mt-3 text-xs text-zinc-500 dark:text-zinc-400">
+                Destinazione non registrata su questa spedizione (emessa prima del
+                22/12/2026): l&apos;indirizzo va letto in anagrafica, che pero&apos; potrebbe
+                essere cambiata dopo la partenza.
+              </p>
+            )
+          )}
+
           {spedizione.data && stato === "confermata" && (
             <div className="mt-3 flex flex-col gap-3">
               <p className="text-sm text-zinc-700 dark:text-zinc-300">

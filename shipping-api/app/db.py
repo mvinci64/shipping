@@ -260,7 +260,7 @@ _COLONNE_SPEDIZIONE = """
     id, order_number, corriere, stato, product_code, pesi_scatoloni_kg,
     prezzo_stimato_eur, shipment_tracking_number, tracking_url,
     dispatch_confirmation_number, errore, creata_at, confermata_at, ritirata_at,
-    ordini_aggregati, colli_dichiarati, contrassegno_forzato_eur
+    ordini_aggregati, colli_dichiarati, contrassegno_forzato_eur, destinazione
 """
 
 # Un ordine QUALSIASI della spedizione, capofila o aggregato (vedi
@@ -283,7 +283,7 @@ def _spedizione_da_riga(row) -> dict:
     (id_, order_number, corriere, stato, product_code, pesi_scatoloni_kg,
      prezzo_stimato_eur, shipment_tracking_number, tracking_url,
      dispatch_confirmation_number, errore, creata_at, confermata_at, ritirata_at,
-     ordini_aggregati, colli_dichiarati, contrassegno_forzato_eur) = row
+     ordini_aggregati, colli_dichiarati, contrassegno_forzato_eur, destinazione) = row
     return {
         "id": str(id_),
         "order_number": order_number,
@@ -368,6 +368,7 @@ def fetch_spedizione(spedizione_id: str) -> dict | None:
 
 def conferma_spedizione(
     spedizione_id: str, *, shipment_tracking_number: str, tracking_url: str, etichetta_pdf: bytes,
+    destinazione: dict | None = None,
 ) -> dict:
     """bozza/fallita -> confermata. Chiamare SOLO dopo che dhl.crea_spedizione
     ha già avuto successo (ha effetto reale, non è idempotente). Accetta
@@ -378,11 +379,18 @@ def conferma_spedizione(
             f"""
             UPDATE viscotta.spedizioni
             SET stato = 'confermata', shipment_tracking_number = %s,
-                tracking_url = %s, etichetta_pdf = %s, confermata_at = now(), errore = NULL
+                tracking_url = %s, etichetta_pdf = %s, confermata_at = now(), errore = NULL,
+                -- Scritta QUI e non alla bozza: la bozza si puo' rifare, e fra
+                -- bozza e conferma l'anagrafica puo' cambiare. Lo snapshot deve
+                -- coincidere con l'etichetta emessa, quindi si fissa nello
+                -- stesso UPDATE che registra l'AWB. `coalesce` perche' un retry
+                -- dopo un tentativo fallito non deve cancellarlo.
+                destinazione = coalesce(%s, destinazione)
             WHERE id = %s AND stato IN ('bozza', 'fallita')
             RETURNING {_COLONNE_SPEDIZIONE}
             """,
-            (shipment_tracking_number, tracking_url, etichetta_pdf, spedizione_id),
+            (shipment_tracking_number, tracking_url, etichetta_pdf,
+             Jsonb(destinazione) if destinazione is not None else None, spedizione_id),
         ).fetchone()
         conn.commit()
     if row is None:

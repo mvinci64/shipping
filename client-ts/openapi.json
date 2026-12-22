@@ -2888,6 +2888,18 @@
             ],
             "title": "Colli Dichiarati"
           },
+          "destinazione": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Destinazione"
+          },
           "corriere": {
             "type": "string",
             "title": "Corriere"

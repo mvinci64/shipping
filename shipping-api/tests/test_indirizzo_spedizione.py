@@ -91,3 +91,50 @@ def test_destinazione_dichiarata_a_meta_non_vale():
         "shipping_cap": "21047", "shipping_city": None, "shipping_province": "VA",
     }
     assert _destinazione(dest) == ("22078", "TURATE", "CO")
+
+
+def test_lo_snapshot_e_quello_mandato_al_corriere_non_l_anagrafica():
+    """Lo snapshot deve coincidere con l'ETICHETTA, non con la tabella: insegna
+    gia' risolta, via ripulita dal CAP, paese in ISO2. Se congelassimo
+    l'anagrafica grezza avremmo storicizzato la riga sbagliata - quella che il
+    corriere non ha mai visto."""
+    import dataclasses
+
+    from app.routers.spedizioni import _destinazione_corriere
+
+    dest = _destinazione_corriere({
+        "nome": "GLI AMICI DEL GALLI S.R.L.", "insegna": None,
+        "indirizzo": "VIA SAN GIUSEPPE 18 - 21047 SARONNO (VA)",
+        "cap": "22078", "citta": "TURATE", "provincia": "CO", "paese": "Italia",
+        "shipping_cap": "", "shipping_city": "", "shipping_province": "",
+        "telefono": "", "email": "",
+    })
+    snapshot = dataclasses.asdict(dest)
+    # i campi sono quelli di Destinazione, non le colonne di customers
+    assert set(snapshot) == {"nome", "indirizzo", "cap", "citta", "provincia",
+                             "paese", "email", "telefono", "contatto"}
+    assert snapshot["paese"] == "IT"                       # ISO2, non "Italia"
+    assert "21047" not in snapshot["indirizzo"]            # via ripulita
+    # Senza destinazione dichiarata vince l'anagrafica: e' il valore con cui
+    # la spedizione del 01/12/2026 e' davvero partita, ed e' quello che lo
+    # snapshot deve conservare anche dopo che il 07/12 e' stata dichiarata
+    # Saronno.
+    assert (snapshot["cap"], snapshot["citta"]) == ("22078", "TURATE")
+
+
+def test_lo_snapshot_segue_la_destinazione_dichiarata():
+    """Quando `shipping_cap`/`shipping_city` ci sono, vincono - e lo snapshot
+    congela QUELLE: dal 07/12/2026 la stessa spedizione partirebbe per Saronno,
+    e la riga nuova deve dirlo mentre quella vecchia continua a dire Turate."""
+    import dataclasses
+
+    from app.routers.spedizioni import _destinazione_corriere
+
+    snapshot = dataclasses.asdict(_destinazione_corriere({
+        "nome": "GLI AMICI DEL GALLI S.R.L.", "insegna": None,
+        "indirizzo": "VIA SAN GIUSEPPE 18", "cap": "22078", "citta": "TURATE",
+        "provincia": "CO", "paese": "Italia", "shipping_cap": "21047",
+        "shipping_city": "SARONNO", "shipping_province": "VA",
+        "telefono": "", "email": "",
+    }))
+    assert (snapshot["cap"], snapshot["citta"], snapshot["provincia"]) == ("21047", "SARONNO", "VA")

@@ -1269,6 +1269,10 @@ export interface components {
             colli_dichiarati?: {
                 [key: string]: unknown;
             }[] | null;
+            /** Destinazione */
+            destinazione?: {
+                [key: string]: unknown;
+            } | null;
             /** Corriere */
             corriere: string;
             /** Stato */

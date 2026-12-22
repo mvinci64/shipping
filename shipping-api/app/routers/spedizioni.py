@@ -1,3 +1,4 @@
+import dataclasses
 import datetime
 import os
 import re
@@ -22,6 +23,14 @@ class SpedizioneResponse(BaseModel):
     # il reparto ha dichiarato a mano i pacchi reali — vedi
     # sql/spedizioni_colli_dichiarati.sql.
     colli_dichiarati: list[dict] | None = None
+    #: Destinazione REALMENTE inviata al corriere all'emissione, congelata
+    #: nella riga: nome (insegna se c'è), indirizzo, cap, città, provincia,
+    #: paese ISO2, telefono, email, contatto. Non si rilegge da `customers`,
+    #: che nel frattempo può essere cambiata — caso reale GLI AMICI DEL GALLI,
+    #: partita per TURATE e che da anagrafica oggi "risulta" diretta a SARONNO.
+    #: None sulle spedizioni emesse prima del 22/12/2026: lì non lo sappiamo, e
+    #: chi legge deve ricadere sull'anagrafica sapendo che potrebbe mentire.
+    destinazione: dict | None = None
     corriere: str
     stato: str
     product_code: str | None
@@ -1137,11 +1146,16 @@ def conferma_spedizione(spedizione_id: str) -> SpedizioneResponse:
         db.assegna_riferimento_corriere(spedizione_id)
         if adapter.richiede_riferimento else None
     )
+    # La destinazione si costruisce UNA volta: la stessa che va al corriere
+    # viene congelata nella riga. Ricostruirla dopo la rileggerebbe
+    # dall'anagrafica, che nel frattempo può essere cambiata — ed è
+    # esattamente il difetto che lo snapshot esiste per chiudere.
+    dest = _destinazione_corriere({**destinatario, "nome": nome_anagrafico})
     try:
         emissione = adapter.crea(
             order_number=spedizione["order_number"],
             product_code=spedizione["product_code"],
-            dest=_destinazione_corriere({**destinatario, "nome": nome_anagrafico}),
+            dest=dest,
             pesi_kg=spedizione["pesi_scatoloni_kg"],
             data_iso=_prossima_data_spedizione(),
             # Totale di tutti gli ordini della spedizione: il corriere
@@ -1164,6 +1178,7 @@ def conferma_spedizione(spedizione_id: str) -> SpedizioneResponse:
         shipment_tracking_number=emissione.tracking_number,
         tracking_url=emissione.tracking_url,
         etichetta_pdf=emissione.etichetta_pdf,
+        destinazione=dataclasses.asdict(dest),
     )
     # BRT numera il collo, non la spedizione: senza questi numeri il
     # borderò darebbe all'autista un codice che sul pacco non è stampato.
