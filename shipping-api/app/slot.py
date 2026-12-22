@@ -76,7 +76,29 @@ class Rifiuto(enum.Enum):
     #: hai chiesto non ha giorni di partenza" sono due cause diverse, e
     #: usare "pieno" per entrambe manderebbe il cliente a chiedere un altro
     #: giorno quando il problema non e' il giorno.
-    FINESTRA_NON_SERVIBILE = "il periodo richiesto non contiene giorni di partenza (si parte lunedì, martedì, mercoledì)"
+    #: ⚠️ Il testo precedente era FALSO e l'avevamo scritto noi: diceva "il
+    #: periodo richiesto non contiene giorni di partenza (si parte lunedi',
+    #: martedi', mercoledi')", cioe' affermava che i giorni di partenza
+    #: debbano cadere DENTRO il periodo chiesto. Non e' cosi': la partenza
+    #: **precede** la consegna. Dimostrato il 22/12/2026 su dati veri - una
+    #: finestra 18-19/02 (giovedi'-venerdi', nessun lun/mar/mer dentro) fa
+    #: assegnare lunedi' 15/02, perche' l'intervallo di PARTENZA e'
+    #: [15/02, 16/02]. La parentesi era nata da una parola imprecisa in un
+    #: commento della 068, e da li' era diventata una frase mostrata a un
+    #: cliente.
+    FINESTRA_NON_SERVIBILE = "nel periodo richiesto non possiamo far partire la merce: nei giorni utili il laboratorio è chiuso"
+    #: Separato da FINESTRA_NON_SERVIBILE il 22/12/2026, dopo che il
+    #: riscontro su ordini veri ha mostrato che un codice solo copriva due
+    #: cause con rimedi opposti: qui si richiama il cliente, li' si sposta
+    #: la data. Ed e' la causa **frequente**, non quella di bordo - un
+    #: ordine che arriva in ritardo e' la norma. Un codice che copre insieme
+    #: il caso frequente e quello raro non si puo' ne' misurare ne'
+    #: monitorare.
+    #:
+    #: Non e' nemmeno un rifiuto secco: il dettaglio porta la prima partenza
+    #: utile, quindi e' una contro-offerta. Va detta come offerta e non come
+    #: scadenza.
+    DATA_RICHIESTA_PASSATA = "la data di consegna richiesta è già passata"
 
 
 #: I rifiuti che si possono dire al cliente. `SEED_INCOMPLETO` non è fra
@@ -173,6 +195,13 @@ def _riga_mancante(giorno, orizzonte) -> Esito:
     interrotto. Rispondere "non ancora aperto" a un buco del seed vuol
     dire mandare via un cliente per un difetto nostro, con una frase che
     suona plausibile - l'unico dei rifiuti che non va mai mostrato."""
+    # ⚠️ `orizzonte` e' la FINE DELL'INTERVALLO SEMINATO - `max(giorno)`
+    # assoluto - **non** l'ultimo giorno aperto. Passare il secondo rifa' lo
+    # stesso errore un passo piu' in la': un buco del seed che cade dopo
+    # l'ultimo giorno aperto (nel 2027: fra il 23 e il 29 dicembre)
+    # risulterebbe "oltre l'orizzonte", cioe' un difetto nostro travestito
+    # da "richiami piu' avanti". `giorni_apribili()` serve a un'altra
+    # domanda - fin dove si puo' spedire - e non va passata qui.
     if orizzonte is not None and giorno <= orizzonte:
         return Esito(Rifiuto.SEED_INCOMPLETO, giorno.strftime("%d/%m/%Y"))
     return Esito(Rifiuto.OLTRE_ORIZZONTE, giorno.strftime("%d/%m/%Y"))

@@ -283,8 +283,11 @@ def test_il_nono_codice_e_mostrabile_e_non_somiglia_a_pieno():
     assert RIFIUTI_AL_CLIENTE == frozenset(Rifiuto) - {Rifiuto.SEED_INCOMPLETO}
     # non deve somigliare a "siamo pieni": il cliente che legge "pieno" chiede
     # un altro giorno, e qui il problema non e' il giorno
-    testo = Rifiuto.FINESTRA_NON_SERVIBILE.value
-    assert "pien" not in testo and "completo" not in testo
+    for r in (Rifiuto.FINESTRA_NON_SERVIBILE, Rifiuto.DATA_RICHIESTA_PASSATA):
+        assert "pien" not in r.value and "completo" not in r.value
+    # e non deve piu' affermare che i giorni di partenza cadano DENTRO il
+    # periodo chiesto: la partenza precede la consegna
+    assert "contiene giorni di partenza" not in Rifiuto.FINESTRA_NON_SERVIBILE.value
 
 
 def test_un_codice_nuovo_non_diventa_mostrabile_per_difetto():
@@ -302,4 +305,36 @@ def test_un_codice_nuovo_non_diventa_mostrabile_per_difetto():
     assert {r.name for r in RIFIUTI_AL_CLIENTE} == {
         "GIORNO_NON_VALIDO", "GIORNO_CHIUSO", "OLTRE_ORIZZONTE",
         "GIORNO_PIENO", "SETTIMANA_PIENA", "FINESTRA_NON_SERVIBILE",
+        "DATA_RICHIESTA_PASSATA",
     }
+
+
+def test_un_giorno_chiuso_non_e_oltre_l_orizzonte():
+    """La discriminante e' l'ESISTENZA DELLA RIGA, non il massimo giorno
+    aperto. Caso reale trovato dal Portal il 22/12/2026 sulla 068: il
+    27/12/2027 ha la sua riga a zero posti con la nota "Chiusura aziendale -
+    fine anno", ma la loro funzione lo chiamava OLTRE_ORIZZONTE perche'
+    calcolava l'orizzonte come `max(giorno) FILTER (posti_totali > 0)` =
+    22/12. Al cliente si sarebbe detto "periodo non ancora aperto, richiami" -
+    e richiamando avrebbe avuto la stessa risposta, perche' quel periodo non
+    si apre mai."""
+    chiuso = Cap(datetime.date(2027, 12, 27), posti_totali=0, posti_riservati=0,
+                 nota="Chiusura aziendale - fine anno (24/12-06/01)")
+    esito = valuta_assegnazione(chiuso.giorno, chiuso, 0, 0,
+                                orizzonte=datetime.date(2027, 12, 22))
+    assert esito.rifiuto is Rifiuto.GIORNO_CHIUSO
+    assert "fine anno" in esito.dettaglio
+
+
+def test_l_orizzonte_da_passare_e_la_fine_del_seminato():
+    """Variante dello stesso errore un passo piu' in la', e tocca noi: se si
+    passa l'ultimo giorno APERTO come orizzonte, un buco del seed che cade
+    dopo quel giorno diventa OLTRE_ORIZZONTE - un difetto nostro travestito
+    da "richiami piu' avanti", che e' l'unica cosa che SEED_INCOMPLETO esiste
+    per non dire."""
+    buco = datetime.date(2027, 12, 28)
+    sbagliato = valuta_assegnazione(buco, None, 0, 0, orizzonte=datetime.date(2027, 12, 22))
+    giusto = valuta_assegnazione(buco, None, 0, 0, orizzonte=datetime.date(2027, 12, 29))
+    assert sbagliato.rifiuto is Rifiuto.OLTRE_ORIZZONTE      # cosa NON fare
+    assert giusto.rifiuto is Rifiuto.SEED_INCOMPLETO
+    assert Rifiuto.SEED_INCOMPLETO not in RIFIUTI_AL_CLIENTE
