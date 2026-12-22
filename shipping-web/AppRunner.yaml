@@ -1,3 +1,24 @@
+# ⚠️ QUESTO FILE NON VIENE LETTO (verificato 22/12/2026).
+#
+# Il servizio App Runner `shipping-web` ha `ConfigurationSource: API`, cioe' la
+# configurazione vera sta nella console/API e non qui. Modificare questo file
+# non cambia niente: il build, la porta e le variabili d'ambiente vengono da la'.
+#
+# Oggi i due coincidono quasi del tutto - stessi comandi di build, porta 3000,
+# runtime nodejs22, stesso `SHIPPING_API_URL` - con UNA differenza che e' la
+# prova che il file non e' la fonte: `NODE_ENV=production` esiste solo nella
+# configurazione API e qui sotto non c'e'.
+#
+# Resta committato perche' documenta come il monorepo va costruito (il motivo
+# per cui `../client-ts` va installato per primo e' sotto, e non e' ovvio), ma
+# va letto come documentazione, non come configurazione. Per cambiare davvero
+# qualcosa: `aws apprunner update-service`, oppure si passa la sorgente al
+# repository e si fa leggere questo.
+#
+# Trovato dal Portal sul proprio servizio `appviscotta`, dove lo stesso file era
+# decorativo senza che nessuno se ne fosse accorto. Verificato che da noi e'
+# identico.
+
 version: 1.0
 runtime: nodejs22
 
