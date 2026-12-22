@@ -37,6 +37,18 @@ TETTO_SETTIMANALE = 30       # massimo PIANIFICATO, non massimo spedito
 PARTENZE = (0, 1, 2)         # lunedì, martedì, mercoledì
 ECCEZIONE = (3, 4)           # giovedì, venerdì: solo per decisione
 
+#: Nomi dei giorni scritti a mano, NON `strftime("%A")`: quello dipende dalla
+#: locale del processo e sotto la locale C - quella con cui gira il container
+#: su Fargate - restituisce "Thursday". Il messaggio e' in italiano e lo legge
+#: un cliente: un giorno in inglese dentro quella frase e' un difetto visibile,
+#: e il contratto col Portal esige che le righe coincidano alla lettera.
+GIORNI_SETTIMANA = ("lunedì", "martedì", "mercoledì", "giovedì", "venerdì", "sabato", "domenica")
+
+
+def _giorno_esteso(giorno: datetime.date) -> str:
+    """'giovedì 14/01' — nome italiano del giorno piu' data breve."""
+    return f"{GIORNI_SETTIMANA[giorno.weekday()]} {giorno.strftime('%d/%m')}"
+
 
 class Rifiuto(enum.Enum):
     """Perché un giorno non accetta. Messaggi distinti perché l'operatore
@@ -132,7 +144,7 @@ def valuta_assegnazione(giorno, capacita, occupati_giorno, occupati_settimana,
     scritto in due repo sarebbe due tetti che divergono senza che nessuno
     se ne accorga."""
     if giorno.weekday() not in PARTENZE:
-        return Esito(Rifiuto.GIORNO_NON_VALIDO, giorno.strftime("%A %d/%m"))
+        return Esito(Rifiuto.GIORNO_NON_VALIDO, _giorno_esteso(giorno))
     if capacita is None:
         return _riga_mancante(giorno, orizzonte)
     if capacita.posti_totali == 0:
@@ -168,11 +180,11 @@ def valuta_rinvio(destinazione, capacita, occupati_destinazione,
             return Esito(Rifiuto.GIORNO_NON_VALIDO,
                          "l'eccezione giovedì/venerdì vale solo per un rinvio deciso di mercoledì")
         if destinazione.weekday() not in ECCEZIONE:
-            return Esito(Rifiuto.GIORNO_NON_VALIDO, destinazione.strftime("%A %d/%m"))
+            return Esito(Rifiuto.GIORNO_NON_VALIDO, _giorno_esteso(destinazione))
         return OK
 
     if destinazione.weekday() not in PARTENZE:
-        return Esito(Rifiuto.GIORNO_NON_VALIDO, destinazione.strftime("%A %d/%m"))
+        return Esito(Rifiuto.GIORNO_NON_VALIDO, _giorno_esteso(destinazione))
     if capacita is None:
         return _riga_mancante(destinazione, orizzonte)
     if capacita.posti_totali == 0:

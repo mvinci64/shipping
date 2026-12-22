@@ -1499,6 +1499,71 @@
         }
       }
     },
+    "/slot/calendario": {
+      "get": {
+        "summary": "Calendario Partenze",
+        "description": "Stato del calendario delle partenze nel periodo (default: oggi + 30\ngiorni). Sola lettura, nessun effetto, nessuna assegnazione.",
+        "operationId": "calendario_partenze_slot_calendario_get",
+        "parameters": [
+          {
+            "name": "data_da",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Data Da"
+            }
+          },
+          {
+            "name": "data_a",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Data A"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Calendario"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/auth/login": {
       "post": {
         "tags": [
@@ -1658,6 +1723,41 @@
         },
         "type": "object",
         "title": "Body_crea_bozza_spedizione_spedizioni_post"
+      },
+      "Calendario": {
+        "properties": {
+          "giorni": {
+            "items": {
+              "$ref": "#/components/schemas/GiornoCalendario"
+            },
+            "type": "array",
+            "title": "Giorni"
+          },
+          "ultima_partenza_utile": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ultima Partenza Utile"
+          },
+          "calendario_non_aperto": {
+            "type": "boolean",
+            "title": "Calendario Non Aperto"
+          }
+        },
+        "type": "object",
+        "required": [
+          "giorni",
+          "ultima_partenza_utile",
+          "calendario_non_aperto"
+        ],
+        "title": "Calendario",
+        "description": "Lo stato, piu' i due numeri che spiegano perche' un giorno manca."
       },
       "ColloDichiarato": {
         "properties": {
@@ -1829,6 +1929,65 @@
           "descrizione"
         ],
         "title": "EventoTracking"
+      },
+      "GiornoCalendario": {
+        "properties": {
+          "giorno": {
+            "type": "string",
+            "format": "date",
+            "title": "Giorno"
+          },
+          "posti_totali": {
+            "type": "integer",
+            "title": "Posti Totali"
+          },
+          "posti_riservati": {
+            "type": "integer",
+            "title": "Posti Riservati"
+          },
+          "nota": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Nota"
+          },
+          "posti_prenotabili": {
+            "type": "integer",
+            "title": "Posti Prenotabili"
+          },
+          "occupati": {
+            "type": "integer",
+            "title": "Occupati"
+          },
+          "slot_occupati": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array",
+            "title": "Slot Occupati"
+          },
+          "pieno_per_prenotazione": {
+            "type": "boolean",
+            "title": "Pieno Per Prenotazione"
+          }
+        },
+        "type": "object",
+        "required": [
+          "giorno",
+          "posti_totali",
+          "posti_riservati",
+          "nota",
+          "posti_prenotabili",
+          "occupati",
+          "slot_occupati",
+          "pieno_per_prenotazione"
+        ],
+        "title": "GiornoCalendario"
       },
       "HTTPValidationError": {
         "properties": {

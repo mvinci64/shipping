@@ -1213,3 +1213,50 @@ def crea_spedizione_ritiro_a_mano(
         ).fetchone()
         conn.commit()
     return _spedizione_da_riga(row)
+
+
+def fetch_calendario_spedizione(data_da, data_a) -> list[dict]:
+    """Stato del calendario delle partenze: una riga per giorno aperto.
+
+    SOLA LETTURA, e volutamente **senza nessuna decisione**: non dice se un
+    ordine ci sta, dice com'e' messo il giorno. La regola di assegnazione
+    vive nelle funzioni SQL di `viscotta` (deciso dal titolare il
+    22/12/2026): duplicarla qui per rispondere "ci sta" vorrebbe dire
+    ricreare le due verita' che quella decisione toglie di mezzo.
+
+    L'occupazione si conta su `orders.shipping_date`, non sulle spedizioni:
+    uno slot e' impegnato dal momento in cui e' stato promesso a un
+    cliente, molto prima che esista una bozza di spedizione.
+
+    `capacita_spedizione_giorno` e' oggi a ZERO righe, e la LEFT JOIN
+    e' al contrario di quanto verrebbe naturale - si parte dai giorni con
+    capacita', non dagli ordini - proprio perche' un giorno senza riga **non
+    e' un giorno aperto**: comparire qui con "0 posti" lo farebbe sembrare
+    un giorno chiuso, che e' un'altra cosa (ferie, festivo) e si dice con
+    `posti_totali = 0` e la nota."""
+    with get_connection() as conn:
+        rows = conn.execute(
+            """
+            SELECT c.giorno, c.posti_totali, c.posti_riservati, c.nota,
+                   count(o.order_number) AS occupati,
+                   array_remove(array_agg(o.shipping_slot ORDER BY o.shipping_slot), NULL)
+                       AS slot_occupati
+            FROM viscotta.capacita_spedizione_giorno c
+            LEFT JOIN viscotta.orders o ON o.shipping_date = c.giorno
+            WHERE c.giorno BETWEEN %s AND %s
+            GROUP BY c.giorno, c.posti_totali, c.posti_riservati, c.nota
+            ORDER BY c.giorno
+            """,
+            (data_da, data_a),
+        ).fetchall()
+    return [
+        {
+            "giorno": giorno,
+            "posti_totali": posti_totali,
+            "posti_riservati": posti_riservati,
+            "nota": nota,
+            "occupati": occupati,
+            "slot_occupati": list(slot_occupati or []),
+        }
+        for (giorno, posti_totali, posti_riservati, nota, occupati, slot_occupati) in rows
+    ]

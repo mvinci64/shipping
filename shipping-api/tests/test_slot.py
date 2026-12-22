@@ -233,3 +233,17 @@ def test_contratto_flag_acceso_su_un_lunedi():
     assert flag_eccezione(LUN) is False
     assert valuta_rinvio(LUN, Cap(LUN), 0, 0, origine=MER,
                          eccezione=True).rifiuto is Rifiuto.GIORNO_NON_VALIDO
+
+
+def test_il_giorno_rifiutato_si_dice_in_italiano():
+    """`strftime("%A")` dipende dalla locale del processo: sotto la locale C,
+    quella del container su Fargate, "giovedì" esce "Thursday" dentro una
+    frase italiana che legge un cliente. Il nome del giorno va scritto da noi.
+    Il Portal esige che le righe del contratto coincidano alla lettera, quindi
+    questo e' un valore condiviso, non una preferenza estetica."""
+    esito = valuta_assegnazione(GIO, None, 0, 0)
+    assert esito.rifiuto is Rifiuto.GIORNO_NON_VALIDO
+    assert esito.messaggio == (
+        "non è un giorno di partenza (si parte lunedì, martedì, mercoledì) (giovedì 14/01)"
+    )
+    assert "Thursday" not in esito.messaggio

@@ -44,7 +44,12 @@ def giorni_chiusi(closed_days: str | None) -> tuple[set[int], bool]:
     testo = _senza_accenti(closed_days)
     if not testo.strip():
         return set(), False
-    trovati = {idx for parola, idx in _NOMI.items() if re.search(rf"\b{parola}", testo)}
+    # Parola INTERA (`\b...\b`), non solo prefisso: con il solo confine
+    # iniziale `\bmar` cattura anche "marzo", e un cliente che scrive
+    # "chiuso in marzo" risultava chiuso di martedì tutto l'anno. Le
+    # abbreviazioni reali restano prese: "MAR." normalizzato finisce con un
+    # punto, che per la regex e' gia' un confine di parola.
+    trovati = {idx for parola, idx in _NOMI.items() if re.search(rf"\b{parola}\b", testo)}
     parziale = any(p in testo for p in ("pom", "mattin"))
     return trovati, parziale
 

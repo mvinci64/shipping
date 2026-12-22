@@ -770,6 +770,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/slot/calendario": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Calendario Partenze
+         * @description Stato del calendario delle partenze nel periodo (default: oggi + 30
+         *     giorni). Sola lettura, nessun effetto, nessuna assegnazione.
+         */
+        get: operations["calendario_partenze_slot_calendario_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/auth/login": {
         parameters: {
             query?: never;
@@ -850,6 +871,18 @@ export interface components {
             colli_dichiarati?: components["schemas"]["ColloDichiarato"][] | null;
         };
         /**
+         * Calendario
+         * @description Lo stato, piu' i due numeri che spiegano perche' un giorno manca.
+         */
+        Calendario: {
+            /** Giorni */
+            giorni: components["schemas"]["GiornoCalendario"][];
+            /** Ultima Partenza Utile */
+            ultima_partenza_utile: string | null;
+            /** Calendario Non Aperto */
+            calendario_non_aperto: boolean;
+        };
+        /**
          * ColloDichiarato
          * @description Un pacco FISICO realmente spedito, dichiarato dal reparto quando
          *     l'impacchettamento reale non segue la regola dei 6 posti.
@@ -910,6 +943,28 @@ export interface components {
             data: string;
             /** Descrizione */
             descrizione: string;
+        };
+        /** GiornoCalendario */
+        GiornoCalendario: {
+            /**
+             * Giorno
+             * Format: date
+             */
+            giorno: string;
+            /** Posti Totali */
+            posti_totali: number;
+            /** Posti Riservati */
+            posti_riservati: number;
+            /** Nota */
+            nota: string | null;
+            /** Posti Prenotabili */
+            posti_prenotabili: number;
+            /** Occupati */
+            occupati: number;
+            /** Slot Occupati */
+            slot_occupati: number[];
+            /** Pieno Per Prenotazione */
+            pieno_per_prenotazione: boolean;
         };
         /** HTTPValidationError */
         HTTPValidationError: {
@@ -2250,6 +2305,38 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SpedizioneResponse"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    calendario_partenze_slot_calendario_get: {
+        parameters: {
+            query?: {
+                data_da?: string | null;
+                data_a?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Calendario"];
                 };
             };
             /** @description Validation Error */
