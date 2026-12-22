@@ -285,3 +285,21 @@ def test_il_nono_codice_e_mostrabile_e_non_somiglia_a_pieno():
     # un altro giorno, e qui il problema non e' il giorno
     testo = Rifiuto.FINESTRA_NON_SERVIBILE.value
     assert "pien" not in testo and "completo" not in testo
+
+
+def test_un_codice_nuovo_non_diventa_mostrabile_per_difetto():
+    """I non mostrabili si ELENCANO, non si deducono. Con la sottrazione del
+    solo `SEED_INCOMPLETO` chiunque aggiunga un codice interno lo rende
+    mostrabile per difetto, e il difetto e' nel verso sbagliato: lo si scopre
+    mostrando a un cliente una frase che non doveva vedere. Dal 22/12/2026 i
+    non mostrabili sono tre contando quelli della 068, quindi la sottrazione
+    di uno solo non regge piu' come regola."""
+    from app.slot import RIFIUTI_INTERNI
+    assert RIFIUTI_INTERNI <= frozenset(Rifiuto)
+    assert RIFIUTI_AL_CLIENTE & RIFIUTI_INTERNI == frozenset()
+    assert RIFIUTI_AL_CLIENTE | RIFIUTI_INTERNI == frozenset(Rifiuto)
+    # i sei mostrabili sono quelli concordati col Portal il 22/12/2026
+    assert {r.name for r in RIFIUTI_AL_CLIENTE} == {
+        "GIORNO_NON_VALIDO", "GIORNO_CHIUSO", "OLTRE_ORIZZONTE",
+        "GIORNO_PIENO", "SETTIMANA_PIENA", "FINESTRA_NON_SERVIBILE",
+    }

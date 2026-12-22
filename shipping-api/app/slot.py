@@ -93,7 +93,24 @@ class Rifiuto(enum.Enum):
 #: in tre posti, con l'aggravante che una virgola di differenza non fa
 #: fallire nessun test. Di questo insieme resta contrattuale la sola
 #: appartenenza: quali codici si mostrano e quale no.
-RIFIUTI_AL_CLIENTE = frozenset(Rifiuto) - {Rifiuto.SEED_INCOMPLETO}
+#: I codici che NON si mostrano mai, elencati invece che dedotti. La prima
+#: stesura definiva i mostrabili per sottrazione di `SEED_INCOMPLETO` e
+#: basta: finche' ogni codice nuovo era mostrabile funzionava, ma dal
+#: 22/12/2026 i non mostrabili sono **tre** - la 068 ne aggiunge due che
+#: nascono prima della valutazione del giorno. Con la sottrazione di uno
+#: solo, chiunque aggiunga qui un codice interno lo rende mostrabile **per
+#: difetto**, e il difetto e' il verso sbagliato: si scopre mostrando a un
+#: cliente una frase che non doveva vedere.
+#:
+#: I due della 068 non sono valori di questo enum perche' non li emettiamo
+#: mai (`FINESTRA_ASSENTE`, quando l'ordine non ha ne' finestra ne' data
+#: richiesta; `ORDINE_NON_ASSEGNATO`, quando chiediamo un rinvio su un
+#: ordine mai partito - un errore di chiamata nostro, non una risposta al
+#: cliente). Qui c'e' la regola, non il loro elenco.
+RIFIUTI_INTERNI = frozenset({Rifiuto.SEED_INCOMPLETO})
+
+#: I rifiuti che si possono dire al cliente: tutto cio' che non e' interno.
+RIFIUTI_AL_CLIENTE = frozenset(Rifiuto) - RIFIUTI_INTERNI
 
 
 class Motivo(enum.Enum):
