@@ -61,6 +61,22 @@ class Rifiuto(enum.Enum):
     SEED_INCOMPLETO = "ERRORE INTERNO: giorno mancante dentro il calendario aperto"
     GIORNO_PIENO = "giorno al completo"
     SETTIMANA_PIENA = "settimana al completo"
+    #: Deciso il 22/12/2026 con la scelta (a), "la finestra vincola": la
+    #: partenza deve stare entro `window_end` meno il transito, e una finestra
+    #: stretta puo' non contenere nessun lunedi'/martedi'/mercoledi'.
+    #:
+    #: **Questo codice non lo emette mai questo modulo**: nasce dalla logica di
+    #: finestra, che vive nelle funzioni SQL (la 068) e non qui. Sta
+    #: nell'enum perche' di questo insieme resta contrattuale
+    #: l'APPARTENENZA - quali codici si mostrano al cliente e quale no - e un
+    #: insieme incompleto e' peggio di un codice che non emettiamo: chi legge
+    #: qui per sapere cosa si puo' dire al cliente troverebbe un buco.
+    #:
+    #: Tenuto distinto da GIORNO_PIENO di proposito: "pieno" e "il periodo che
+    #: hai chiesto non ha giorni di partenza" sono due cause diverse, e
+    #: usare "pieno" per entrambe manderebbe il cliente a chiedere un altro
+    #: giorno quando il problema non e' il giorno.
+    FINESTRA_NON_SERVIBILE = "il periodo richiesto non contiene giorni di partenza (si parte lunedì, martedì, mercoledì)"
 
 
 #: I rifiuti che si possono dire al cliente. `SEED_INCOMPLETO` non è fra

@@ -272,3 +272,16 @@ def test_la_valvola_non_rifiuta_un_giorno_mezzo_vuoto():
     assert slot_per_rinvio({1, 12}, 12) == 2
     # pieno davvero: nessun numero libero
     assert slot_per_rinvio(set(range(1, 13)), 12) is None
+
+
+def test_il_nono_codice_e_mostrabile_e_non_somiglia_a_pieno():
+    """`FINESTRA_NON_SERVIBILE` lo emettono le funzioni SQL, non questo modulo:
+    nasce dalla logica di finestra, che non vive qui. Sta nell'enum perche' di
+    questo insieme resta contrattuale l'APPARTENENZA, e un insieme incompleto
+    manderebbe chi legge a credere che i mostrabili siano cinque."""
+    assert Rifiuto.FINESTRA_NON_SERVIBILE in RIFIUTI_AL_CLIENTE
+    assert RIFIUTI_AL_CLIENTE == frozenset(Rifiuto) - {Rifiuto.SEED_INCOMPLETO}
+    # non deve somigliare a "siamo pieni": il cliente che legge "pieno" chiede
+    # un altro giorno, e qui il problema non e' il giorno
+    testo = Rifiuto.FINESTRA_NON_SERVIBILE.value
+    assert "pien" not in testo and "completo" not in testo
