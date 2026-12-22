@@ -1835,6 +1835,10 @@
             "type": "integer",
             "title": "Ordini"
           },
+          "posizioni_occupate": {
+            "type": "integer",
+            "title": "Posizioni Occupate"
+          },
           "colli_previsti": {
             "type": "integer",
             "title": "Colli Previsti"
@@ -1859,6 +1863,7 @@
         "required": [
           "giorno",
           "ordini",
+          "posizioni_occupate",
           "colli_previsti",
           "colli_usciti",
           "spedizioni_uscite",

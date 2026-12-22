@@ -912,6 +912,8 @@ export interface components {
             giorno: string;
             /** Ordini */
             ordini: number;
+            /** Posizioni Occupate */
+            posizioni_occupate: number;
             /** Colli Previsti */
             colli_previsti: number;
             /** Colli Usciti */

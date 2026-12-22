@@ -93,7 +93,8 @@ def test_colli_previsti_e_colli_usciti_restano_distinti(monkeypatch):
     from app.routers.slot import colli_per_giorno
     _carico(monkeypatch, [{
         "giorno": LUN, "colli_usciti": 27, "spedizioni_uscite": 13,
-        "ordini_assegnati": [{"order_number": "ORD-X", "righe": [{"sku": "CHMS50", "qta": 24}]}],
+        "ordini_assegnati": [{"order_number": "ORD-X", "shipping_slot": 1,
+                              "righe": [{"sku": "CHMS50", "qta": 24}]}],
     }])
     g = colli_per_giorno(LUN, LUN).giorni[0]
     assert (g.colli_usciti, g.spedizioni_uscite) == (27, 13)
@@ -111,7 +112,8 @@ def test_un_ordine_incompleto_si_nomina(monkeypatch):
     _carico(monkeypatch, [{
         "giorno": LUN, "colli_usciti": 0, "spedizioni_uscite": 0,
         "ordini_assegnati": [
-            {"order_number": "ORD-IGNOTO", "righe": [{"sku": "SKU-CHE-NON-ESISTE", "qta": 10}]},
+            {"order_number": "ORD-IGNOTO", "shipping_slot": 1,
+             "righe": [{"sku": "SKU-CHE-NON-ESISTE", "qta": 10}]},
         ],
     }])
     g = colli_per_giorno(LUN, LUN).giorni[0]
@@ -139,10 +141,30 @@ def test_la_quantita_frazionaria_rende_incompleto_senza_azzerare(monkeypatch):
     from app.routers.slot import colli_per_giorno
     _carico(monkeypatch, [{
         "giorno": LUN, "colli_usciti": 0, "spedizioni_uscite": 0,
-        "ordini_assegnati": [{"order_number": "ORD-FRAZ",
+        "ordini_assegnati": [{"order_number": "ORD-FRAZ", "shipping_slot": 1,
                               "righe": [{"sku": "CHMS50", "qta": 24},
                                         {"sku": "CHMS50", "qta": 0.3}]}],
     }])
     g = colli_per_giorno(LUN, LUN).giorni[0]
     assert g.ordini_incompleti == ["ORD-FRAZ"]
     assert g.colli_previsti >= 1   # i 24 pezzi contano comunque
+
+
+def test_due_ordini_sulla_stessa_posizione_sono_un_collo_in_piu(monkeypatch):
+    """Due ordini dello stesso cliente condividono la posizione (`riuso_cliente`
+    della 068): per il tetto di dieci contano UNO, per chi imballa contano DUE.
+    Se la vista dicesse un numero solo, una delle due letture sarebbe sbagliata
+    - e la differenza fra i due e' precisamente cio' che distingue un giorno
+    PIENO da un giorno PESANTE."""
+    from app.routers.slot import colli_per_giorno
+    _carico(monkeypatch, [{
+        "giorno": LUN, "colli_usciti": 0, "spedizioni_uscite": 0,
+        "ordini_assegnati": [
+            {"order_number": "ORD-A", "shipping_slot": 1, "righe": [{"sku": "CHMS50", "qta": 24}]},
+            {"order_number": "ORD-B", "shipping_slot": 1, "righe": [{"sku": "CHMS50", "qta": 24}]},
+        ],
+    }])
+    g = colli_per_giorno(LUN, LUN).giorni[0]
+    assert g.ordini == 2
+    assert g.posizioni_occupate == 1
+    assert g.colli_previsti == 2      # la merce di entrambi parte

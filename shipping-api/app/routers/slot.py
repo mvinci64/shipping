@@ -99,6 +99,13 @@ def calendario_partenze(
 class ColliGiorno(BaseModel):
     giorno: datetime.date
     ordini: int
+    #: Posizioni distinte occupate. NON coincide con `ordini`: due ordini dello
+    #: stesso cliente condividono la posizione (`riuso_cliente` della 068), e in
+    #: quel caso sono **un collo in più, non uno slot in più**. Il tetto di
+    #: dieci conta le posizioni; il carico di imballaggio conta gli ordini. Chi
+    #: legge un numero solo sbaglia una delle due letture, e la differenza fra i
+    #: due è l'unica cosa che dice se il giorno è pieno o solo pesante.
+    posizioni_occupate: int
     #: Colli PREVISTI dalla cartonizzazione degli ordini assegnati a questo
     #: giorno. Previsione, non fatto: la capacità dei colli vive solo in
     #: `app/cartonize.py` e il conto cambia se il reparto imballa diversamente.
@@ -163,8 +170,11 @@ def colli_per_giorno(
             previsti += len(esito["scatoloni"])
             if esito["non_censiti"] or esito["quantita_frazionarie"]:
                 incompleti.append(ordine["order_number"])
+        posizioni = {o["shipping_slot"] for o in r["ordini_assegnati"]
+                     if o["shipping_slot"] is not None}
         giorni.append(ColliGiorno(
             giorno=r["giorno"], ordini=len(r["ordini_assegnati"]),
+            posizioni_occupate=len(posizioni),
             colli_previsti=previsti, colli_usciti=r["colli_usciti"],
             spedizioni_uscite=r["spedizioni_uscite"],
             ordini_incompleti=incompleti,
