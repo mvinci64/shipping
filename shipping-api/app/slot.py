@@ -66,6 +66,17 @@ class Rifiuto(enum.Enum):
 #: I rifiuti che si possono dire al cliente. `SEED_INCOMPLETO` non è fra
 #: questi: un calendario interrotto travestito da "periodo non ancora
 #: aperto" è il caso in cui il sistema mente con la faccia seria.
+#:
+#: **Il CODICE è il contratto, il testo no** (22/12/2026). I valori stringa
+#: qui sopra restano come riferimento interno di reparto: la frase che legge
+#: il cliente vive in una copia sola nel Portal, dove serve anche tradotta.
+#: Le funzioni SQL restituiscono il codice più il dettaglio **in pezzi** - la
+#: data, la nota della riga di capacità, occupati/prenotabili, il totale
+#: settimanale - e non un messaggio già composto: una frase formattata in SQL
+#: verrebbe riscritta sopra dal Portal, e avremmo di nuovo la stessa stringa
+#: in tre posti, con l'aggravante che una virgola di differenza non fa
+#: fallire nessun test. Di questo insieme resta contrattuale la sola
+#: appartenenza: quali codici si mostrano e quale no.
 RIFIUTI_AL_CLIENTE = frozenset(Rifiuto) - {Rifiuto.SEED_INCOMPLETO}
 
 
