@@ -143,8 +143,11 @@ def test_slot_del_rinvio_va_in_coda():
     assert slot_per_rinvio(set(range(1, 11)), 12) == 11
     assert slot_per_rinvio(set(range(1, 12)), 12) == 12
     assert slot_per_rinvio(set(range(1, 13)), 12) is None
-    # Giorno con un buco: si riempie il buco, non si rinumera nessuno.
-    assert slot_per_rinvio({1, 2, 4, 5}, 12) == 3
+    # Giorno con un buco: NON si riempie il buco. "Non si rinumera nessuno"
+    # (vero, e resta vero) era stato confuso con "si riusa il buco", che e'
+    # un'altra cosa e contraddice la coda: vedi
+    # test_la_coda_e_max_piu_uno_non_il_primo_libero.
+    assert slot_per_rinvio({1, 2, 4, 5}, 12) == 6
 
 
 def test_ultima_partenza_non_e_max_giorno():
@@ -247,3 +250,25 @@ def test_il_giorno_rifiutato_si_dice_in_italiano():
         "non è un giorno di partenza (si parte lunedì, martedì, mercoledì) (giovedì 14/01)"
     )
     assert "Thursday" not in esito.messaggio
+
+
+def test_la_coda_e_max_piu_uno_non_il_primo_libero():
+    """Il caso che nessun test copriva e che la batteria di confronto con la
+    068 ha trovato prima dell'esecuzione: su un giorno con 1, 2, 4, 5 occupati
+    il primo libero e' 3, ma dare la terza posizione a un ordine rinviato e'
+    l'opposto di "in coda, imballato per ultimo" - la decisione che
+    `slot_per_rinvio` dichiara di applicare."""
+    assert slot_per_rinvio({1, 2, 4, 5}, 12) == 6
+    assert slot_per_rinvio(set(), 12) == 1
+    assert slot_per_rinvio(set(range(1, 11)), 12) == 11
+
+
+def test_la_valvola_non_rifiuta_un_giorno_mezzo_vuoto():
+    """Bordo opposto: con la sola posizione 12 occupata, `max + 1` darebbe 13
+    e rifiuterebbe un giorno libero per undici dodicesimi. Si ricade sul primo
+    libero solo quando la coda sfora il limite."""
+    assert slot_per_rinvio({12}, 12) == 1
+    assert slot_per_rinvio({11, 12}, 12) == 1
+    assert slot_per_rinvio({1, 12}, 12) == 2
+    # pieno davvero: nessun numero libero
+    assert slot_per_rinvio(set(range(1, 13)), 12) is None

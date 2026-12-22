@@ -233,7 +233,27 @@ def slot_per_rinvio(slot_occupati, posti_totali: int) -> int | None:
     in quel giorno. La posizione comunicata a chi era già lì non si tocca,
     e un rinvio non produce N righe di registro per un solo spostamento.
     Costo accettato: l'ordine rinviato è già in ritardo e viene imballato
-    per ultimo."""
+    per ultimo.
+
+    **In coda vuol dire `max + 1`, non "il primo libero"** (corretto il
+    22/12/2026). Fino a qui prendevamo il primo numero libero, quindi su un
+    giorno con 1, 2, 4, 5 occupati - un buco lasciato da un ordine che se
+    n'è andato - restituivamo 3: l'ordine rinviato veniva imballato terzo,
+    cioè l'opposto della decisione che questa funzione dichiara di
+    applicare. Nessun test lo copriva perché nessuno copriva il buco in
+    mezzo; l'ha trovato la batteria di confronto con le funzioni SQL della
+    068, prima che venissero eseguite.
+
+    La valvola serve al bordo opposto: se di un giorno risultasse occupata
+    la sola posizione 12, `max + 1` darebbe 13 e rifiuterebbe un giorno
+    vuoto per undici dodicesimi. Quindi `max + 1`, e **solo se sfora il
+    limite** si ricade sul primo libero. Nessun numero libero davvero =
+    None, che e' l'unico caso in cui il giorno e' pieno."""
+    if not slot_occupati:
+        return 1
+    prossimo = max(slot_occupati) + 1
+    if prossimo <= posti_totali:
+        return prossimo
     for numero in range(1, posti_totali + 1):
         if numero not in slot_occupati:
             return numero

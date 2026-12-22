@@ -79,11 +79,16 @@ for desc, dest, cap, od, osd, orig, ecc in RINVII:
 # lo slot assegnato: in coda, con il riuso che NON e' qui (lo decide la 068
 # guardando il cliente) - qui c'e' solo la numerazione
 SLOT = [
-    ("coda su giorno vuoto", set(), 12, slot.slot_per_rinvio(set(), 12)),
-    ("coda con 1-10 presi", set(range(1, 11)), 12, slot.slot_per_rinvio(set(range(1, 11)), 12)),
-    ("coda con un buco in mezzo", {1, 2, 4, 5}, 12, slot.slot_per_rinvio({1, 2, 4, 5}, 12)),
-    ("giorno pieno fino a 12", set(range(1, 13)), 12, slot.slot_per_rinvio(set(range(1, 13)), 12)),
+    ("coda su giorno vuoto", set(), 12, None),
+    ("coda con 1-10 presi", set(range(1, 11)), 12, None),
+    ("coda con un buco in mezzo", {1, 2, 4, 5}, 12, None),
+    # la valvola: max+1 sforerebbe, si ricade sul primo libero invece di
+    # rifiutare un giorno vuoto per undici dodicesimi
+    ("solo la 12 occupata", {12}, 12, None),
+    ("la 1 e la 12 occupate", {1, 12}, 12, None),
+    ("giorno pieno fino a 12", set(range(1, 13)), 12, None),
 ]
+SLOT = [(c, occ, tot, slot.slot_per_rinvio(occ, tot)) for c, occ, tot, _ in SLOT]
 
 if SQL:
     print("-- generato da shipping-api/scripts/casi_confronto_slot.py")
