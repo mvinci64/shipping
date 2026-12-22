@@ -1564,6 +1564,71 @@
         }
       }
     },
+    "/slot/colli-per-giorno": {
+      "get": {
+        "summary": "Colli Per Giorno",
+        "description": "Colli per giorno di partenza nel periodo (default: oggi + 30 giorni).\nSola lettura, nessun effetto.",
+        "operationId": "colli_per_giorno_slot_colli_per_giorno_get",
+        "parameters": [
+          {
+            "name": "data_da",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Data Da"
+            }
+          },
+          {
+            "name": "data_a",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Data A"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ColliPerGiorno"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/auth/login": {
       "post": {
         "tags": [
@@ -1758,6 +1823,87 @@
         ],
         "title": "Calendario",
         "description": "Lo stato, piu' i due numeri che spiegano perche' un giorno manca."
+      },
+      "ColliGiorno": {
+        "properties": {
+          "giorno": {
+            "type": "string",
+            "format": "date",
+            "title": "Giorno"
+          },
+          "ordini": {
+            "type": "integer",
+            "title": "Ordini"
+          },
+          "colli_previsti": {
+            "type": "integer",
+            "title": "Colli Previsti"
+          },
+          "colli_usciti": {
+            "type": "integer",
+            "title": "Colli Usciti"
+          },
+          "spedizioni_uscite": {
+            "type": "integer",
+            "title": "Spedizioni Uscite"
+          },
+          "ordini_incompleti": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Ordini Incompleti"
+          }
+        },
+        "type": "object",
+        "required": [
+          "giorno",
+          "ordini",
+          "colli_previsti",
+          "colli_usciti",
+          "spedizioni_uscite",
+          "ordini_incompleti"
+        ],
+        "title": "ColliGiorno"
+      },
+      "ColliPerGiorno": {
+        "properties": {
+          "giorni": {
+            "items": {
+              "$ref": "#/components/schemas/ColliGiorno"
+            },
+            "type": "array",
+            "title": "Giorni"
+          },
+          "storico_media": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Storico Media"
+          },
+          "storico_massimo": {
+            "type": "integer",
+            "title": "Storico Massimo"
+          },
+          "storico_giorni_misurati": {
+            "type": "integer",
+            "title": "Storico Giorni Misurati"
+          }
+        },
+        "type": "object",
+        "required": [
+          "giorni",
+          "storico_media",
+          "storico_massimo",
+          "storico_giorni_misurati"
+        ],
+        "title": "ColliPerGiorno",
+        "description": "Carico di imballaggio per giorno di partenza.\n\n**Un numero da guardare, non un limite da rispettare.** Il tetto deciso dal\ntitolare conta ordini e non colli, e nessuna soglia sui colli è stata\nfissata (21/12/2026): per il calendario dieci ordini piccoli e dieci grossi\nsono lo stesso giorno pieno. Questa vista è l'unico posto da cui si vede\narrivare un lunedì pesante prima della mattina in cui si imballa."
       },
       "ColloDichiarato": {
         "properties": {

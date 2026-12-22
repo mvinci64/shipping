@@ -20,7 +20,7 @@ import datetime
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
-from app import db, slot
+from app import cartonize, db, slot
 
 router = APIRouter()
 
@@ -93,4 +93,85 @@ def calendario_partenze(
         giorni=giorni,
         ultima_partenza_utile=max(aperti) if aperti else None,
         calendario_non_aperto=not righe,
+    )
+
+
+class ColliGiorno(BaseModel):
+    giorno: datetime.date
+    ordini: int
+    #: Colli PREVISTI dalla cartonizzazione degli ordini assegnati a questo
+    #: giorno. Previsione, non fatto: la capacità dei colli vive solo in
+    #: `app/cartonize.py` e il conto cambia se il reparto imballa diversamente.
+    colli_previsti: int
+    #: Colli davvero usciti, dalle spedizioni di quel giorno: `colli_dichiarati`
+    #: quando il reparto li ha dichiarati a mano, altrimenti un collo per peso
+    #: pesato. Questo è il fatto.
+    colli_usciti: int
+    spedizioni_uscite: int
+    #: Ordini la cui cartonizzazione è INCOMPLETA: SKU non censito o quantità
+    #: frazionaria. `cartonize_order` non solleva niente in questi casi - li
+    #: riporta in `non_censiti` e `quantita_frazionarie` e restituisce gli
+    #: scatoloni che sa fare - quindi il totale del giorno **è più basso del
+    #: vero** e senza questa lista si legge come una giornata leggera. La
+    #: quantità frazionaria è la peggiore delle due: una riga da 0,3 viene
+    #: troncata a zero pezzi e sparisce senza che niente lo dica.
+    ordini_incompleti: list[str]
+
+
+class ColliPerGiorno(BaseModel):
+    """Carico di imballaggio per giorno di partenza.
+
+    **Un numero da guardare, non un limite da rispettare.** Il tetto deciso dal
+    titolare conta ordini e non colli, e nessuna soglia sui colli è stata
+    fissata (21/12/2026): per il calendario dieci ordini piccoli e dieci grossi
+    sono lo stesso giorno pieno. Questa vista è l'unico posto da cui si vede
+    arrivare un lunedì pesante prima della mattina in cui si imballa.
+    """
+
+    giorni: list[ColliGiorno]
+    #: Media e massimo storici, per dare una scala al numero del giorno: "14
+    #: colli" non dice niente, "14 contro un massimo di 27" sì.
+    storico_media: float | None
+    storico_massimo: int
+    storico_giorni_misurati: int
+
+
+@router.get("/slot/colli-per-giorno", response_model=ColliPerGiorno)
+def colli_per_giorno(
+    data_da: datetime.date | None = None, data_a: datetime.date | None = None,
+) -> ColliPerGiorno:
+    """Colli per giorno di partenza nel periodo (default: oggi + 30 giorni).
+    Sola lettura, nessun effetto."""
+    oggi = datetime.date.today()
+    data_da = data_da or oggi
+    data_a = data_a or (oggi + datetime.timedelta(days=30))
+    if data_a < data_da:
+        raise HTTPException(status_code=422, detail="data_a precedente a data_da")
+
+    giorni = []
+    for r in db.fetch_colli_per_giorno_partenza(data_da, data_a):
+        previsti, incompleti = 0, []
+        for ordine in r["ordini_assegnati"]:
+            esito = cartonize.cartonize_order(
+                ordine["righe"],
+                colli_misti=db.fetch_colli_misti_per_cartonize(ordine["order_number"]),
+            )
+            # Gli scatoloni che sa fare si contano comunque: scartare l'ordine
+            # intero renderebbe il totale più sbagliato, non più prudente. Ma
+            # l'ordine va nominato, perché quella parte di merce nel numero non
+            # c'è e il totale è più basso del vero.
+            previsti += len(esito["scatoloni"])
+            if esito["non_censiti"] or esito["quantita_frazionarie"]:
+                incompleti.append(ordine["order_number"])
+        giorni.append(ColliGiorno(
+            giorno=r["giorno"], ordini=len(r["ordini_assegnati"]),
+            colli_previsti=previsti, colli_usciti=r["colli_usciti"],
+            spedizioni_uscite=r["spedizioni_uscite"],
+            ordini_incompleti=incompleti,
+        ))
+    storico = db.storico_colli_per_giorno()
+    return ColliPerGiorno(
+        giorni=giorni, storico_media=storico["media"],
+        storico_massimo=storico["massimo"],
+        storico_giorni_misurati=storico["giorni_misurati"],
     )

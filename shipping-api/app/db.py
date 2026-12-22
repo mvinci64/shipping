@@ -1282,3 +1282,101 @@ def fetch_calendario_spedizione(data_da, data_a) -> list[dict]:
         }
         for (giorno, posti_totali, posti_riservati, nota, occupati, slot_occupati) in rows
     ]
+
+
+def fetch_colli_per_giorno_partenza(data_da, data_a) -> list[dict]:
+    """Per ogni giorno di partenza: gli ordini assegnati con le loro righe, e i
+    colli delle spedizioni gia' uscite. SOLA LETTURA.
+
+    **Misura il carico di imballaggio, che dagli slot non si vede.** Il tetto
+    deciso dal titolare conta ORDINI - dieci al giorno, piu' due di tolleranza
+    sui rinvii - e nessuna soglia sui colli e' stata fissata (decisione del
+    21/12/2026, confermata: il contratto col cliente dev'essere uno solo, e due
+    tetti che si contraddicono sono peggio di un tetto largo). Conseguenza
+    accettata: per il calendario un giorno da dieci ordini piccoli e uno da
+    dieci ordini grossi sono lo stesso giorno pieno. Questo e' il numero da
+    guardare, **non un limite da rispettare**: se salta, oggi lo scopre chi
+    imballa quella mattina.
+
+    Due fonti, e vanno tenute distinte perche' non hanno lo stesso valore:
+    `spedizioni.pesi_scatoloni_kg` e' il **fatto** (colli davvero usciti, uno
+    per peso pesato), le righe d'ordine sono la **previsione** - vanno passate
+    a `cartonize_order`, che e' l'unico posto dove vive la capacita' dei colli
+    (vedi `app/cartonize.py`: il miniMRP non la duplica).
+
+    I colli_dichiarati, quando ci sono, vincono sul conteggio dei pesi: sono i
+    pacchi reali dichiarati a mano dal reparto quando ha imballato diversamente
+    da come avevamo previsto."""
+    with get_connection() as conn:
+        spedizioni = conn.execute(
+            """
+            SELECT coalesce(s.ritirata_at::date, o.shipping_date) AS giorno,
+                   count(*) AS spedizioni,
+                   sum(coalesce(jsonb_array_length(s.colli_dichiarati),
+                                array_length(s.pesi_scatoloni_kg, 1), 0)) AS colli
+            FROM viscotta.spedizioni s
+            LEFT JOIN viscotta.orders o ON o.order_number = s.order_number
+            WHERE s.stato IN ('confermata', 'ritirata')
+              AND coalesce(s.ritirata_at::date, o.shipping_date) BETWEEN %s AND %s
+            GROUP BY 1
+            """,
+            (data_da, data_a),
+        ).fetchall()
+
+        ordini = conn.execute(
+            """
+            SELECT o.shipping_date, o.order_number, o.shipping_slot,
+                   coalesce(json_agg(json_build_object('sku', i.sku, 'qta', i.quantity)
+                            ORDER BY i.sku) FILTER (WHERE i.sku IS NOT NULL), '[]') AS righe
+            FROM viscotta.orders o
+            LEFT JOIN viscotta.order_items i ON i.order_id = o.id
+            WHERE o.shipping_date BETWEEN %s AND %s
+            GROUP BY o.shipping_date, o.order_number, o.shipping_slot
+            ORDER BY o.shipping_date, o.shipping_slot
+            """,
+            (data_da, data_a),
+        ).fetchall()
+
+    reali = {g: (sp, int(colli or 0)) for g, sp, colli in spedizioni}
+    per_giorno: dict = {}
+    for giorno, order_number, slot, righe in ordini:
+        per_giorno.setdefault(giorno, []).append(
+            {"order_number": order_number, "shipping_slot": slot,
+             "righe": [{"sku": r["sku"], "qta": float(r["qta"])} for r in righe]}
+        )
+    giorni = sorted(set(reali) | set(per_giorno))
+    return [
+        {
+            "giorno": g,
+            "ordini_assegnati": per_giorno.get(g, []),
+            "spedizioni_uscite": reali.get(g, (0, 0))[0],
+            "colli_usciti": reali.get(g, (0, 0))[1],
+        }
+        for g in giorni
+    ]
+
+
+def storico_colli_per_giorno() -> dict:
+    """Riferimento storico: media e massimo di colli in un giorno di partenza.
+
+    Serve a dare una scala al numero del giorno: "14 colli" non dice niente,
+    "14 contro un massimo storico di 27" si'. Il massimo e' il 09/11/2026 - 13
+    spedizioni, 27 colli - cioe' un giorno sopra il tetto di 10+2 che sta per
+    entrare in vigore, e il 29% sopra i 21 colli che un calendario tarato su
+    dieci slot si aspetta. L'esposizione non e' ipotetica: e' gia' successa."""
+    with get_connection() as conn:
+        row = conn.execute(
+            """
+            SELECT round(avg(colli), 1), max(colli), count(*)
+            FROM (
+                SELECT sum(coalesce(jsonb_array_length(colli_dichiarati),
+                                    array_length(pesi_scatoloni_kg, 1), 0)) AS colli
+                FROM viscotta.spedizioni
+                WHERE stato = 'ritirata' AND ritirata_at IS NOT NULL
+                GROUP BY ritirata_at::date
+            ) g
+            """
+        ).fetchone()
+    media, massimo, giorni = row
+    return {"media": float(media) if media is not None else None,
+            "massimo": int(massimo or 0), "giorni_misurati": int(giorni or 0)}

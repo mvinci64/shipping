@@ -791,6 +791,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/slot/colli-per-giorno": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Colli Per Giorno
+         * @description Colli per giorno di partenza nel periodo (default: oggi + 30 giorni).
+         *     Sola lettura, nessun effetto.
+         */
+        get: operations["colli_per_giorno_slot_colli_per_giorno_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/auth/login": {
         parameters: {
             query?: never;
@@ -881,6 +902,44 @@ export interface components {
             ultima_partenza_utile: string | null;
             /** Calendario Non Aperto */
             calendario_non_aperto: boolean;
+        };
+        /** ColliGiorno */
+        ColliGiorno: {
+            /**
+             * Giorno
+             * Format: date
+             */
+            giorno: string;
+            /** Ordini */
+            ordini: number;
+            /** Colli Previsti */
+            colli_previsti: number;
+            /** Colli Usciti */
+            colli_usciti: number;
+            /** Spedizioni Uscite */
+            spedizioni_uscite: number;
+            /** Ordini Incompleti */
+            ordini_incompleti: string[];
+        };
+        /**
+         * ColliPerGiorno
+         * @description Carico di imballaggio per giorno di partenza.
+         *
+         *     **Un numero da guardare, non un limite da rispettare.** Il tetto deciso dal
+         *     titolare conta ordini e non colli, e nessuna soglia sui colli è stata
+         *     fissata (21/12/2026): per il calendario dieci ordini piccoli e dieci grossi
+         *     sono lo stesso giorno pieno. Questa vista è l'unico posto da cui si vede
+         *     arrivare un lunedì pesante prima della mattina in cui si imballa.
+         */
+        ColliPerGiorno: {
+            /** Giorni */
+            giorni: components["schemas"]["ColliGiorno"][];
+            /** Storico Media */
+            storico_media: number | null;
+            /** Storico Massimo */
+            storico_massimo: number;
+            /** Storico Giorni Misurati */
+            storico_giorni_misurati: number;
         };
         /**
          * ColloDichiarato
@@ -2337,6 +2396,38 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Calendario"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    colli_per_giorno_slot_colli_per_giorno_get: {
+        parameters: {
+            query?: {
+                data_da?: string | null;
+                data_a?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ColliPerGiorno"];
                 };
             };
             /** @description Validation Error */
