@@ -138,6 +138,19 @@ GRAMMATURA_G = {
     # restano pesate a parte solo le scatole da 6 di quelle due ricette,
     # che sono un'altra famiglia di prodotto (SCATM06*, qui sotto).
     "SCATR05A": 100, "SCATRN05A": 100,
+    # SCATR08A (scatola da 8 paste, catalogo Pasqua) — censita il 24/12/2026,
+    # prima che arrivasse il primo ordine. Non e' un'interpolazione fra i due
+    # riferimenti vicini: e' la REGOLA DI FAMIGLIA gia' dichiarata
+    # dall'utente il 24/10/2026 (5 pz = 100 g, 10 pz = 200 g, cioe' 20 g a
+    # pasta) applicata a un nuovo membro della stessa famiglia, e quei 20 g
+    # sono gli stessi gia' censiti per le paste sfuse (GRAMMATURA_G["VP01"]).
+    # Il peso del collo NON si scrive: lo calcola `_peso_collo_g` come per
+    # tutti gli altri, e viene 1146 g.
+    #
+    # Il formato e i pezzi per collo sono dichiarati dal titolare, parole sue:
+    # «il censimento e' esattamente quello di SCATR05A e SCATR10A, la scatola
+    # e' sempre la stessa e tale sara' lo spazio occupato negli scatoloni».
+    "SCATR08A": 160,
     # SCATR05A_VP09 (Spiritosa al Rhum) e SCATR05A_VP10 (Spiritosa ad
     # Amarena e Maraschino): stessa scatola da 5 paste di SCATR05A, cambia
     # solo il gusto (monogusto invece che assortita) — quindi stesso peso e
@@ -294,6 +307,10 @@ PEZZI_PER_COLLO = {
     # etichette — caso reale ENOTECA INCONTRI DIVINI (STAMERRA),
     # IMPORT-DMLAB-20260713-01, con 12 SCATRN05A e 12 SCATRN10A.
     "SCATR05A":  {"WP40": 6},
+    # SCATR08A: stessa scatola, stesso ingombro — dichiarato dal titolare il
+    # 24/12/2026 («la scatola e' sempre la stessa e tale sara' lo spazio
+    # occupato negli scatoloni»), non dedotto da noi.
+    "SCATR08A":  {"WP40": 6},
     "SCATR05A_VP09": {"WP40": 6},
     "SCATR05A_VP10": {"WP40": 6},
     # Monogusto in attesa di attivazione a portale: stessa capacità della

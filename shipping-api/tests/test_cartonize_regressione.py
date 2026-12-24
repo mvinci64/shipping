@@ -289,3 +289,45 @@ def test_imballo_non_viene_sottratto_dalle_righe():
             "scatolone_indice": 1,
         }],
     )   # non deve alzare
+
+
+def test_scatola_da_8_paste_censita_dalla_regola_di_famiglia():
+    """SCATR08A (catalogo Pasqua) censita il 24/12/2026 prima del primo ordine.
+
+    Non e' un'interpolazione fra i due riferimenti vicini: e' la regola di
+    famiglia gia' dichiarata dall'utente il 24/10/2026 - 5 pz = 100 g, 10 pz =
+    200 g, cioe' 20 g a pasta, gli stessi gia' censiti per le paste sfuse -
+    applicata a un nuovo membro della stessa famiglia. Il peso del collo non e'
+    scritto da nessuna parte: lo calcola `_peso_collo_g` come per tutti.
+
+    La verifica che la scatola sia davvero la stessa e' che la TARA torni
+    identica sui due riferimenti esistenti: 786 - 6x100 = 1386 - 6x200 = 186 g.
+    Se il cartone o la scatola fossero diversi, le due tare divergerebbero."""
+    from app.cartonize import CONFEZIONI, GRAMMATURA_G, cartonize_order
+
+    assert GRAMMATURA_G["SCATR08A"] == 160 == 8 * GRAMMATURA_G["VP01"]
+    assert CONFEZIONI["SCATR08A"] == {"WP40": (6, 1146)}
+    # la tara implicita e' la stessa dei due riferimenti
+    tare = {sku: CONFEZIONI[sku]["WP40"][1] - 6 * (GRAMMATURA_G[sku] + 6)
+            for sku in ("SCATR05A", "SCATR08A", "SCATR10A")}
+    assert len(set(tare.values())) == 1, tare
+
+    # e l'ordine non finisce piu' in non_censiti
+    esito = cartonize_order([{"sku": "SCATR08A", "qta": 6}])
+    assert esito["non_censiti"] == []
+    assert len(esito["scatoloni"]) == 1
+
+
+def test_la_busta_da_8_pesa_160_non_80():
+    """`viscotta.prodotto_confezione` dice 960 g per 12 VP08BUST, cioe' 80 g a
+    busta, contro i 160 g del nostro censimento. Decide la bilancia di DHL:
+    su IMPORT-DMLAB-20261029-01 (AWB 3996946520), 72 buste e NIENT'ALTRO, il
+    peso rilevato e' 17,52 kg. A 160 g dichiariamo 15,95 (scarto +1,57, in
+    linea con la media di +1,6 kg su 83 spedizioni); a 80 g dichiareremmo
+    10,19, cioe' 7,3 kg meno del pesato. La tabella sbaglia, e per fortuna non
+    la legge nessuno."""
+    from app.cartonize import GRAMMATURA_G, cartonize_order
+
+    assert GRAMMATURA_G["VP08BUST"] == 160
+    esito = cartonize_order([{"sku": "VP08BUST", "qta": 72}])
+    assert 15.0 < esito["peso_totale_kg"] < 16.5
