@@ -2,7 +2,7 @@
 
 **Da**: VISCOTTA — **A**: referente commerciale / supporto tecnico BRT
 **Oggetto**: abilitazione del tracciamento API e numero di spedizione nella risposta di creazione
-**Data**: 19/12/2026 · codice cliente `<BRT_SENDER_CUSTOMER_CODE>` · userID `<BRT_USER_ID>`
+**Data**: 24/12/2026 · codice cliente / userID BRT: `<BRT_USER_ID>` (lo stesso valore per entrambi)
 
 Buongiorno,
 
@@ -38,7 +38,7 @@ l'unico endpoint di tracciamento che risponde è `/tracking/parcelID`:
 `trackingByShipmentID` danno tutti 404.
 
 Vi chiediamo di verificare se il servizio di tracciamento risulta attivo sul
-nostro userID e, se non lo è, di abilitarlo.
+nostro codice e, se non lo è, di abilitarlo.
 
 **Una correzione da parte nostra**: il 07/12 vi avevamo scritto di esserci
 convinti che il `-57` significasse "spedizione non ancora confermata dalla
@@ -66,7 +66,7 @@ o di indicarci quale chiamata ce lo restituisce a partire dal segnacollo.
 Stiamo valutando BRT come secondo corriere accanto a DHL, con cui il
 tracciamento è automatico: leggiamo il checkpoint di consegna e lo registriamo
 sull'ordine. Su 123 spedizioni DHL abbiamo la data di consegna certificata su
-118. Sulle spedizioni BRT non ne abbiamo nessuna, e oggi non siamo in grado di
+121. Sulle spedizioni BRT non ne abbiamo nessuna, e oggi non siamo in grado di
 dire ai nostri clienti — né a noi stessi — se la merce è arrivata. È l'ostacolo
 principale all'estensione del volume su di voi.
 
