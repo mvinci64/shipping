@@ -303,14 +303,19 @@ def test_scatola_da_8_paste_censita_dalla_regola_di_famiglia():
     La verifica che la scatola sia davvero la stessa e' che la TARA torni
     identica sui due riferimenti esistenti: 786 - 6x100 = 1386 - 6x200 = 186 g.
     Se il cartone o la scatola fossero diversi, le due tare divergerebbero."""
-    from app.cartonize import CONFEZIONI, GRAMMATURA_G, cartonize_order
+    from app.cartonize import CONFEZIONI, GRAMMATURA_G, TARA_COLLO_G, cartonize_order
 
     assert GRAMMATURA_G["SCATR08A"] == 160 == 8 * GRAMMATURA_G["VP01"]
-    assert CONFEZIONI["SCATR08A"] == {"WP40": (6, 1146)}
-    # la tara implicita e' la stessa dei due riferimenti
+    # L'INVARIANTE, non il valore: la tara implicita e' la stessa sui tre
+    # membri della famiglia. Se cartone o scatola fossero diversi le tare
+    # divergerebbero. Fissare qui il peso del collo (1146 prima del 24/12,
+    # 1260 dopo la correzione della tara) avrebbe fatto fallire il test su una
+    # correzione legittima, dicendo "la scatola e' cambiata" quando era
+    # cambiata la tara.
     tare = {sku: CONFEZIONI[sku]["WP40"][1] - 6 * (GRAMMATURA_G[sku] + 6)
             for sku in ("SCATR05A", "SCATR08A", "SCATR10A")}
     assert len(set(tare.values())) == 1, tare
+    assert set(tare.values()) == {TARA_COLLO_G["WP40"]}
 
     # e l'ordine non finisce piu' in non_censiti
     esito = cartonize_order([{"sku": "SCATR08A", "qta": 6}])
@@ -329,5 +334,13 @@ def test_la_busta_da_8_pesa_160_non_80():
     from app.cartonize import GRAMMATURA_G, cartonize_order
 
     assert GRAMMATURA_G["VP08BUST"] == 160
+    # La verifica e' sul CONTRIBUTO delle buste, non sul totale: il totale
+    # dipende anche dalla tara, corretta il 24/12/2026, e un intervallo fisso
+    # qui confonderebbe i due effetti. A 160 g le 72 buste pesano 11,5 kg di
+    # merce, a 80 ne peserebbero 5,8: la differenza da sola e' piu' grande
+    # dello scarto medio col peso rilevato.
     esito = cartonize_order([{"sku": "VP08BUST", "qta": 72}])
-    assert 15.0 < esito["peso_totale_kg"] < 16.5
+    merce_kg = 72 * GRAMMATURA_G["VP08BUST"] / 1000
+    assert merce_kg == 11.52
+    assert esito["peso_totale_kg"] > merce_kg          # tara e carta ci sono
+    assert esito["peso_totale_kg"] < merce_kg + 72 * 0.080 + 6  # ma non il doppio della merce

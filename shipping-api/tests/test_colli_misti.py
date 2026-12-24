@@ -1,6 +1,6 @@
 import pytest
 
-from app.cartonize import cartonize_order, collo_misto_box
+from app.cartonize import TARA_COLLO_G, cartonize_order, collo_misto_box
 
 
 def test_collo_misto_box_peso_somma_componenti_piu_tara():
@@ -11,8 +11,12 @@ def test_collo_misto_box_peso_somma_componenti_piu_tara():
     assert formato == "WP40"
     assert sku is None
     assert pezzi == 100
-    # 50*(20+6) + 50*(20+6) + tara WP40 (150) = 1300 + 1300 + 150
-    assert peso == 2750
+    # Scritto in termini della COSTANTE e non del numero: la tara e' una misura
+    # e puo' essere corretta (lo e' stata il 24/12/2026, 150 -> 264 g, dopo il
+    # confronto con 112 spedizioni pesate da DHL). Un test che fissa il totale
+    # fallisce su una correzione legittima e non dice quale delle due cose e'
+    # cambiata.
+    assert peso == 50 * (20 + 6) + 50 * (20 + 6) + TARA_COLLO_G["WP40"]
     assert componenti == [{"sku": "VP01", "pezzi": 50}, {"sku": "VP06", "pezzi": 50}]
 
 
@@ -39,7 +43,8 @@ def test_cartonize_order_collo_misto_lascia_il_resto_alla_cartonizzazione_normal
         item for carton in result["scatoloni"] for item in carton["contenuto"]
         if item.get("sku") == "VP01"
     )
-    assert residuo == {"formato": "WP40", "sku": "VP01", "pezzi": 30, "peso_g": 930}
+    assert residuo == {"formato": "WP40", "sku": "VP01", "pezzi": 30,
+                       "peso_g": 30 * (20 + 6) + TARA_COLLO_G["WP40"]}
 
 
 def test_cartonize_order_collo_misto_quantita_eccessiva_solleva_errore():
@@ -123,7 +128,7 @@ def test_collo_misto_con_formato_e_scatolone_indice_fonde_due_scatoloni():
     collo = secondo["contenuto"][-1]
     assert collo["formato"] == "WP40"
     assert collo["componenti"] == [{"sku": "VP08", "pezzi": 25}]
-    assert collo["peso_g"] == 25 * (20 + 6) + 150  # grammatura + sovrappeso + tara WP40
+    assert collo["peso_g"] == 25 * (20 + 6) + TARA_COLLO_G["WP40"]
     assert collo["etichetta"] == {"sku": "VP08", "pezzi": 25}
 
 

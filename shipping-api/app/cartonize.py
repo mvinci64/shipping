@@ -79,8 +79,37 @@ def _posti(formato: str | None, sku: str | None, pezzi: int | None = None) -> in
         return per_sku[formato]
     return POSTI.get(formato, 0)
 
-# Tara della scatola interna vuota (censimento 26/08).
-TARA_COLLO_G = {"WP50": 200, "WP40": 150}
+# Tara della scatola interna vuota.
+#
+# Corretta il 24/12/2026 — prima era {"WP50": 200, "WP40": 150}, dal censimento
+# del 26/08. Erano **basse**, e il difetto si vedeva da mesi senza che lo
+# sapessimo leggere: DHL pesava +1,57 kg di media rispetto a quanto
+# dichiaravamo, su 93 spedizioni su 112.
+#
+# Da dove vengono i valori nuovi: NON da una stima. Sono quelli impliciti nelle
+# uniche quattro righe di `viscotta.prodotto_confezione` di cui ci si puo'
+# fidare — BRUT150 e CANT200, che si verificano a vicenda perche' hanno
+# entrambi i formati e danno la stessa tara. Lo scarto con i nostri era
+# costante per formato (114 g su WP40, 178 su WP50) su due prodotti
+# indipendenti, che e' il motivo per cui non puo' essere rumore.
+#
+# E la prova che la correzione colpisce la causa giusta non e' che la media
+# scende — una media scende anche per caso — ma che il residuo **smette di
+# dipendere dal numero di colli**, che e' la firma di un errore per collo:
+#
+#     colli interni   scarto prima   dopo
+#          1-2            +0,25     +0,01
+#          3-5            +1,21     +0,65
+#          6-9            +1,65     +0,68
+#          10+            +2,21     +0,55
+#
+# Resta un residuo di ~290 g per SCATOLONE, costante: secondo difetto di altra
+# natura (la media della carta da riempimento, la tara dello scatolone, o
+# l'arrotondamento del corriere) — da misurare a parte, non da assorbire qui.
+#
+# Rifare la misura con `scripts/confronto_tara_colli.py`, che ha l'esito del
+# 24/12 scritto in testa come termine di paragone.
+TARA_COLLO_G = {"WP50": 378, "WP40": 264}
 
 # Sovrappeso confezionamento per singolo pezzo di prodotto (nastro/etichetta
 # sulla confezione individuale) — regola confermata dall'utente 04/09/2026.

@@ -8,10 +8,14 @@ vicenda tramite la tara) e la nostra formula ha mostrato uno scarto COSTANTE per
 formato: 114 g su WP40, 178 g su WP50. Questo script verifica l'ipotesi su tutte
 le spedizioni pesate dal corriere, invece che su un caso.
 
-Esito su 112 spedizioni (24/12/2026):
+Esito su 112 spedizioni (24/12/2026), PRIMA della correzione:
 
-    tara attuale      media +1,57 · mediana +1,54 · |media| 1,85 · 93 sotto / 17 sopra
-    tara implicita    media +0,61 · mediana +0,67 · |media| 1,31 · 72 sotto / 39 sopra
+    tara di allora (150/200)   media +1,57 · |media| 1,85 · 93 sotto / 17 sopra
+    tara implicita (264/378)   media +0,61 · |media| 1,31 · 72 sotto / 39 sopra
+
+La seconda riga e' stata applicata lo stesso giorno. Rifatta la misura dopo,
+un ulteriore delta della stessa entita' darebbe media -0,35 (48 sotto / 64
+sopra): ci si e' fermati al punto giusto, e lo script serve anche a ricontrollarlo.
 
 E la prova che l'ipotesi colpisce la causa giusta non e' la media che scende, e'
 che il residuo smette di dipendere dal numero di colli:
@@ -37,7 +41,12 @@ load_dotenv("/Users/mvinci/IdeaProjects/shipping/shipping-api/.env")
 sys.path.insert(0, "/Users/mvinci/IdeaProjects/shipping/shipping-api")
 from app import cartonize as c, corrieri, db
 
-DELTA = {"WP40": 114, "WP50": 178}   # tara implicita meno la nostra
+# ⚠️ La correzione E' GIA' APPLICATA in `cartonize.TARA_COLLO_G` dal 24/12/2026
+# (WP40 150->264, WP50 200->378). Questo delta serve ora a misurare cosa
+# farebbe un'ULTERIORE correzione della stessa entita': rifatta la misura dopo
+# l'applicazione, da' media -0,35, cioe' si passerebbe a sovradichiarare. E' il
+# controllo che ci si e' fermati al punto giusto, non un suggerimento.
+DELTA = {"WP40": 114, "WP50": 178}
 
 with db.get_connection() as conn:
     spedizioni = conn.execute("""
@@ -100,5 +109,5 @@ if righe:
     def riassunto(nome, v):
         print(f"  {nome:22} media {statistics.mean(v):+6.2f} · mediana {statistics.median(v):+6.2f} · "
               f"|media| {statistics.mean(map(abs,v)):5.2f} · sotto {sum(1 for x in v if x>0)} · sopra {sum(1 for x in v if x<0)}")
-    riassunto("tara attuale", a)
-    riassunto("tara implicita", b)
+    riassunto("tara in vigore", a)
+    riassunto("con un ulteriore delta", b)
