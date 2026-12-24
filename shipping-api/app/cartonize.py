@@ -12,6 +12,41 @@ CARTA_RIEMPIMENTO_G = 500      # media di carta da riempimento per scatolone —
 POSTI_SCATOLONE = 6
 POSTI = {"WP50": 2, "WP40": 1}
 
+# Ingombro esterno in cm (lunghezza, larghezza, altezza) — dato dal titolare il
+# 24/12/2026. Qui non serve a cartonizzare: il calcolo dei posti resta quello
+# del censimento del 26/08 e non va rifatto sulla geometria. Serve a decidere
+# il FORMATO DELLO SCATOLONE, ed e' il dato che mancava per poterlo fare.
+#
+# Perche' conta: DHL ci fattura il peso VOLUMETRICO, sempre. Su 83 spedizioni di
+# ottobre e novembre nessuno scatolone ha mai superato i 14 kg volumetrici col
+# peso reale (massimo 11,86), quindi il peso della merce non entra mai in
+# fattura — entra il volume del cartone, a 0,4 kg per centimetro di altezza su
+# base 50x40.
+#
+# Cosa dicono queste misure, verificato provando tutte le orientazioni:
+#   - 3 x WP50 non si impilano, stanno IN PIEDI affiancati (3 x 13,5 = 40,5 cm
+#     sul lato da 50) e bastano 26 cm di altezza;
+#   - 6 x WP40 stanno 2 x 3 e richiedono 32 cm: e' LORO il vincolo, non il WP50;
+#   - quindi lo scatolone attuale 50x40x35 e' 3 cm piu' alto del necessario, e
+#     i WP50 ne riempiono il 52%, i WP40 il 62%. Il resto e' aria pagata.
+#   - il formato minimo che regge ENTRAMBI gli schemi e' 44x36x32 (cercato a
+#     passo di 1 cm): 10,14 kg volumetrici contro 14,00, cioe' -28%. Sotto si
+#     perde un posto, e un posto vale 15,3 kg fatturati.
+#
+# ⚠️ Non e' una decisione presa: cambiare cartone va valutato dal reparto,
+# perche' 44x36x32 lascia 3,5 cm di gioco su un lato e 0,5 sull'altro - poco per
+# la carta che impedisce alla merce di ballare. E va fatto INSIEME al problema
+# del gonfiamento (dichiariamo 35 cm e ci fatturano 38-39): da soli i due
+# effetti si annullano.
+DIMENSIONI_COLLO_CM = {
+    "WP50": (35.5, 25.5, 13.5),
+    "WP40": (31.5, 22.0, 10.5),
+}
+
+# Ingombro esterno dello scatolone, quello dichiarato a DHL (le stesse misure
+# stanno in DHL_SCATOLONE_*_CM: qui per avere il confronto in un posto solo).
+DIMENSIONI_SCATOLONE_CM = (50.0, 40.0, 35.0)
+
 # Costo in posti DIVERSO dal formato, per SKU: un WP50 vale 2 posti qualunque
 # cosa contenga, ma non tutti i WP50 ingombrano uguale. MGUS500 (mandorle CON
 # GUSCIO da 500 g) ne è il caso: 24 pezzi fanno un WP50 da 12,3 kg che "occupa

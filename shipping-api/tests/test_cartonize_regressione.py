@@ -344,3 +344,49 @@ def test_la_busta_da_8_pesa_160_non_80():
     assert merce_kg == 11.52
     assert esito["peso_totale_kg"] > merce_kg          # tara e carta ci sono
     assert esito["peso_totale_kg"] < merce_kg + 72 * 0.080 + 6  # ma non il doppio della merce
+
+
+def _quante_entrano(collo_cm, scatolone_cm):
+    """Quante scatole interne entrano, provando tutte le orientazioni."""
+    from itertools import permutations
+    return max(
+        int(scatolone_cm[0] // a) * int(scatolone_cm[1] // b) * int(scatolone_cm[2] // c)
+        for a, b, c in set(permutations(collo_cm))
+    )
+
+
+def test_la_geometria_conferma_il_modello_dei_posti():
+    """Le dimensioni date dal titolare il 24/12/2026 devono reggere il modello
+    dei posti del censimento del 26/08 - 3 WP50 oppure 6 WP40 in uno scatolone -
+    altrimenti uno dei due e' sbagliato e la cartonizzazione promette colli che
+    non si chiudono.
+
+    Reggono, ma non per impilamento: i 3 WP50 stanno IN PIEDI affiancati
+    (3 x 13,5 = 40,5 cm sul lato da 50), non uno sull'altro (3 x 13,5 di
+    altezza farebbero 40,5 > 35)."""
+    from app.cartonize import DIMENSIONI_COLLO_CM, DIMENSIONI_SCATOLONE_CM, POSTI, POSTI_SCATOLONE
+
+    scat = DIMENSIONI_SCATOLONE_CM
+    for formato, posti in POSTI.items():
+        attesi = POSTI_SCATOLONE // posti          # 3 WP50 oppure 6 WP40
+        entrano = _quante_entrano(DIMENSIONI_COLLO_CM[formato], scat)
+        assert entrano >= attesi, (formato, entrano, attesi)
+
+
+def test_il_vincolo_di_altezza_e_il_wp40_non_il_wp50():
+    """Contro-intuitivo e deciso dai numeri: il WP50 e' piu' grande ma si posa
+    in piedi e basta un cartone da 26 cm; i 6 WP40 vogliono 32 cm perche' vanno
+    su tre strati. Quindi i 35 cm attuali sono 3 piu' del necessario - ed e' il
+    motivo per cui vale la pena rimisurare il cartone invece di darlo per
+    dimensionato giusto."""
+    from app.cartonize import DIMENSIONI_COLLO_CM
+
+    def minima(formato, quanti):
+        for h in range(20, 46):
+            if _quante_entrano(DIMENSIONI_COLLO_CM[formato], (50, 40, h)) >= quanti:
+                return h
+        raise AssertionError(f"{quanti} x {formato} non ci stanno nemmeno a 45 cm")
+
+    assert minima("WP50", 3) == 26
+    assert minima("WP40", 6) == 32
+    assert minima("WP40", 6) > minima("WP50", 3)
