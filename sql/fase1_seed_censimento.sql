@@ -10,8 +10,26 @@
 -- ============================================================
 
 -- ---- 1. Imballi reali ---------------------------------------
+-- ⚠️ Le tare qui sotto sono quelle DI PARTENZA del censimento del 26/08 e sono
+-- SUPERATE. Sono state pesate dopo: scatolone 900 g piu' 500 di carta da
+-- riempimento (pesata reale su ORD-20260721-4387), WP50 378 g e WP40 264 g
+-- (ricavate il 24/12/2026 confrontando il nostro peso con quello rilevato dal
+-- corriere su 112 spedizioni: lo scarto medio e' passato da +1,57 a +0,61 kg e
+-- la dipendenza dal numero di colli e' sparita, che e' la firma di un errore
+-- per collo).
+--
+-- Non sono state allineate QUI di proposito: la tara e' una misura e vive in
+-- `cartonize.py`, che e' la fonte autorevole. Allinearla anche in `imballo`
+-- creerebbe un secondo posto da aggiornare alla prossima misura - e una
+-- prossima misura ci sara', perche' resta da spiegare un residuo di ~290 g per
+-- scatolone. `viscotta.imballo` resta un censimento di partenza da consultare
+-- come documento, non un'anagrafica da leggere a runtime.
+--
+-- Chi rilancia questo seed sappia che riscrive quei valori: oggi sono identici
+-- a quelli in tabella, quindi non cambia niente, ma li riafferma come se
+-- fossero correnti.
 INSERT INTO viscotta.imballo (codice, descrizione, tipo, tara_g, capacita_posti, posti_occupati) VALUES
-    ('VISCOTTA', 'Scatolone siglato VISCOTTA (6 posti WP40)', 'ESTERNO', 400, 6, NULL),  -- tara 400 g DA PESARE
+    ('VISCOTTA', 'Scatolone siglato VISCOTTA (6 posti WP40)', 'ESTERNO', 400, 6, NULL),  -- superata: 900 + 500 di carta
     ('WP50',     'Scatola interna WP50',                      'INTERNO', 200, NULL, 2),
     ('WP40',     'Scatola interna WP40',                      'INTERNO', 150, NULL, 1)
 ON CONFLICT (codice) DO UPDATE
