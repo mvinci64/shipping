@@ -109,6 +109,19 @@ SELECT p.id, i.id, d.pezzi, d.peso_netto_g, d.peso_collo_noto_g
 FROM dati d
 JOIN viscotta.products p ON p.sku = d.sku
 JOIN viscotta.imballo i  ON i.codice = d.imballo
+-- ⚠️ QUESTO ON CONFLICT NON CORREGGE LE RIGHE ESISTENTI (verificato 31/12/2026).
+-- `valido_dal` ha default CURRENT_DATE e fa parte della chiave del conflitto:
+-- rilanciare il seed oggi inserisce righe NUOVE accanto a quelle del 25/08
+-- invece di aggiornarle - provato in transazione con rollback, 24 righe
+-- diventavano 54, e `vw_peso_confezione` ne avrebbe restituite due per sku
+-- (il suo filtro e' su `valido_al`, NULL su entrambe). Il DO UPDATE funziona
+-- solo nel giorno in cui il seed gira la prima volta.
+--
+-- Per correggere un valore sbagliato serve un UPDATE mirato sulle righe con
+-- `valido_dal = DATE '2026-08-25'`: e' una CORREZIONE, non una variazione nel
+-- tempo, quindi chiudere le vecchie con `valido_al` sarebbe falso - direbbe che
+-- BOXOV ha pesato 220 g/pezzo fino a oggi. Le quattro righe di BOXOV,
+-- SCAT20V08 e VP08BUST sono state corrette cosi' il 31/12/2026.
 ON CONFLICT (prodotto_id, imballo_interno_id, valido_dal) DO UPDATE
     SET pezzi_per_confezione = EXCLUDED.pezzi_per_confezione,
         peso_netto_g = EXCLUDED.peso_netto_g,
