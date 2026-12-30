@@ -1,5 +1,7 @@
 # CLAUDE.md — Progetto Shipping (VISCOTTA)
 
+> **📌 Coordinamento 2027 (CTO)** — In arrivo due innovazioni trasversali: **magazzino centralizzato** e **customer service/ticketing**. Prima di toccare giacenze/movimenti o ticket leggi `docs/COORDINAMENTO_2027_magazzino_ticketing.md` e il documento master. **Fase 0 (DDL ledger movimenti) è prerequisito, da concordare tra i quattro repo — nessuna fuga in avanti.** Bozza DDL di Fase 0 in questo repo: `sql/FASE0_magazzino_DDL_bozza.sql` (bozza, non applicare).
+
 Contesto per Claude Code. Questo repo è il sistema di **cartonizzazione e spedizione** di VISCOTTA, azienda di prodotti da forno artigianali (chips di mandorla, grissini, cantucci, torte capresi...). Lingua di lavoro: italiano.
 
 ## Il sistema informativo VISCOTTA
@@ -35,7 +37,7 @@ Decisione presa e da mantenere: **backend Python (FastAPI) + frontend TypeScript
 
 - Scatole interne: **WP50** (tara 200 g, occupa 2 posti) e **WP40** (tara 150 g, 1 posto).
 - **Scatolone VISCOTTA = 6 posti** (3×WP50 o 6×WP40 o mix). Tara 900 g (pesata reale su ORD-20260721-4387, 07/09/2026) + 500 g di carta da riempimento in media per scatolone (1400 g totali aggiunti, vedi `TARA_SCATOLONE_G`/`CARTA_RIEMPIMENTO_G` in `shipping-api/app/cartonize.py`).
-- Prodotti standard (CHMS50, GRM100, CANTS100, CMEN080, MCIOC080, MSAL080): 24 pz → WP50, 12 pz → WP40. TCAP075: 12 → WP50, 6 → WP40. CANT200/BRUT150/VP08BUST: 12 → WP50, 6 → WP40 (pesi collo censiti). BOXOV/SCAT20V08: solo WP40 da 6 (220 g/pezzo). Scatole regalo/Natale: 6 → WP40 (SKU da confermare). SCAT20V16: sfuso (etichetta generica, come le Torte da 500), 320 g/pz. Paste di mandorla (VP01/VP02/VP04/VP05/VP06, 20 g/pz): 100 pz → WP40.
+- Prodotti standard (CHMS50, GRM100, CANTS100, CMEN080, MCIOC080, MSAL080): 24 pz → WP50, 12 pz → WP40. TCAP075: 12 → WP50, 6 → WP40. CANT200/BRUT150: 12 → WP50, 6 → WP40 (**gli unici due con il peso collo davvero pesato**: si confermano a vicenda dando la stessa tara). VP08BUST: 12 → WP50, 6 → WP40, **160 g/pezzo** (8 paste da 20); il suo «peso collo censito» era in realtà quello di BRUT150, corretto il 31/12/2026. BOXOV: solo WP40 da 6, **150 g/pezzo** (1 CHMS50 + 1 GRM100 dalla distinta). SCAT20V08: solo WP40 da 6, **160 g/pezzo** (8 paste da 20). I «220 g/pezzo» attribuiti a BOXOV e SCAT20V08 fino al 31/12/2026 erano sbagliati su entrambi e venivano da `sql/fase1_seed_censimento.sql`, dove un'unica ipotesi era stata applicata a due prodotti diversi. Scatole regalo/Natale: 6 → WP40 (SKU da confermare). SCAT20V16: sfuso (etichetta generica, come le Torte da 500), 320 g/pz. Paste di mandorla (VP01/VP02/VP04/VP05/VP06, 20 g/pz): 100 pz → WP40.
 - Ottimizzazione: prima WP50 pieni, resto in WP40; prodotti non censiti negli spazi liberi dell'ultimo scatolone.
 - Il **quanto di imballo** è anche vincolo del piano di produzione (miniMRP): lotti arrotondati a colli pieni (viste V6/V7). Oggi produzione+packaging+spedizione = stesse 3 persone; domani squadre separate → il coordinamento implicito va reso esplicito nel sistema.
 
