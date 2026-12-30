@@ -56,11 +56,32 @@ WITH dati (sku, imballo, pezzi, peso_netto_g, peso_collo_noto_g) AS (
         ('CANT200',   'WP40',  6, 1200.0, 1500.0),
         ('BRUT150',   'WP50', 12, 1800.0, 2250.0),
         ('BRUT150',   'WP40',  6,  900.0, 1200.0),
-        ('VP08BUST',  'WP50', 12,  960.0, 2250.0),
-        ('VP08BUST',  'WP40',  6,  480.0, 1200.0),
-        -- solo WP40 (220 g/pezzo, collo pieno 1.450 g)
-        ('BOXOV',     'WP40',  6, 1320.0, 1450.0),
-        ('SCAT20V08', 'WP40',  6, 1320.0, 1450.0)
+        -- ⚠️ CORRETTE il 30/12/2026. Le tre righe qui sotto erano sbagliate FIN
+        -- DA QUI: il seed del 25/08 e' l'origine delle copie che poi abbiamo
+        -- trovato in `prodotto_confezione` credendole di qualcun altro.
+        --
+        -- VP08BUST portava il peso collo di BRUT150 (2250 / 1200, due righe piu'
+        -- su, identici) con un netto dimezzato: 80 g a busta invece di 160. Gli
+        -- 8 pezzi da 20 g fanno 160, confermato dalla bilancia DHL su
+        -- IMPORT-DMLAB-20261029-01 (72 buste e nient'altro, 17,52 kg rilevati:
+        -- a 160 g dichiariamo 15,95, a 80 ne dichiareremmo 10,19).
+        --
+        -- BOXOV e SCAT20V08 avevano la riga IDENTICA, netto compreso, con un
+        -- «220 g/pezzo» applicato a tutti e due. Nessuno dei due e' 220: la
+        -- distinta dice BOXOV = 1 CHMS50 + 1 GRM100 = 150 g, e SCAT20V08 =
+        -- 8 paste da 20 = 160 g. Lo stesso 220 e' finito anche in CLAUDE.md:
+        -- discendono da qui, non l'uno dall'altro.
+        --
+        -- `peso_collo_noto_g` va a NULL su tutte e tre, per la regola concordata
+        -- col miniMRP il 30/12: **un peso netto si calcola** (dalla grammatura, o
+        -- dalla distinta per un kit), **un peso collo si pesa**, e nessuno dei due
+        -- si eredita da un altro SKU. Questi tre colli non sono mai stati pesati:
+        -- i valori erano presi in prestito. Il peso del collo lo calcola
+        -- `cartonize.py`, che e' la fonte autorevole.
+        ('VP08BUST',  'WP50', 12, 1920.0, NULL),
+        ('VP08BUST',  'WP40',  6,  960.0, NULL),
+        ('BOXOV',     'WP40',  6,  900.0, NULL),
+        ('SCAT20V08', 'WP40',  6,  960.0, NULL)
         -- scatole regalo/Natale: 6 per WP40, conf.5 paste 1.100 g,
         -- conf.10 paste 1.650 g — inserire con gli SKU definitivi
 )
